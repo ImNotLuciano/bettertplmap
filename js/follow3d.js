@@ -140,27 +140,27 @@
     let ref = { lat: ctx.vehicle.lat, lon: ctx.vehicle.lon };
 
     // --- ground tiles ---
-    const Z = 17;
+    const Z = 18;
     let ground = null, groundCenter = null;
     function buildGround() {
       const [cx, cy] = tileXY(ref.lat, ref.lon, Z);
-      const [nwLat, nwLon] = tileNW(cx - 2, cy - 2, Z);
-      const [seLat, seLon] = tileNW(cx + 3, cy + 3, Z);
+      const [nwLat, nwLon] = tileNW(cx - 3, cy - 3, Z);
+      const [seLat, seLon] = tileNW(cx + 4, cy + 4, Z);
       const [x0, z0] = toMeters(nwLat, nwLon, ref);
       const [x1, z1] = toMeters(seLat, seLon, ref);
       const w = x1 - x0, h = z1 - z0;
-      const cv = document.createElement("canvas"); cv.width = cv.height = 1280;
+      const cv = document.createElement("canvas"); cv.width = cv.height = 1792;
       const g = cv.getContext("2d");
-      g.fillStyle = night ? "#1a2432" : "#e8e4da"; g.fillRect(0, 0, 1280, 1280);
+      g.fillStyle = night ? "#1a2432" : "#e8e4da"; g.fillRect(0, 0, 1792, 1792);
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 8;
+      tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       // Satellite ground (Esri World Imagery), darkened at night.
       if (night) g.filter = "brightness(0.5) saturate(0.8)";
-      for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) {
+      for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 7; dx++) {
         const img = new Image(); img.crossOrigin = "anonymous";
         img.onload = () => { g.drawImage(img, dx * 256, dy * 256); tex.needsUpdate = true; };
-        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${cy + dy - 2}/${cx + dx - 2}`;
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${cy + dy - 3}/${cx + dx - 3}`;
       }
       if (ground) { world.remove(ground); ground.material.map.dispose(); ground.material.dispose(); ground.geometry.dispose(); }
       ground = new THREE.Mesh(
@@ -399,7 +399,7 @@
       if (v) {
         // Rebase the world when the vehicle travels far from the reference.
         const [rx, rz] = toMeters(v.lat, v.lon, ref);
-        if (Math.hypot(rx, rz) > 260) {
+        if (Math.hypot(rx, rz) > 180) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
           buildGround(); buildRoute(); buildBuildings();
