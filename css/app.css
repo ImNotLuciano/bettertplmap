@@ -204,6 +204,16 @@ button { cursor: pointer; }
 }
 .leaflet-popup-content-wrapper { border-radius: 14px; }
 .leaflet-popup-content { font: 13.5px/1.5 Inter, system-ui, sans-serif; margin: 14px 16px; min-width: 210px; }
+.vehicle-photo { margin: 0 0 10px; }
+.vehicle-photo img {
+  display: block; width: 100%; max-width: 280px; aspect-ratio: 4 / 3;
+  object-fit: cover; border-radius: 10px; background: #e5e7eb;
+}
+.vehicle-photo figcaption { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.vehicle-thumb {
+  width: 54px; height: 38px; object-fit: cover; border-radius: 8px;
+  flex: 0 0 auto; background: #e5e7eb;
+}
 .popup h3 { margin: 0 0 6px; font-size: 16px; display: flex; align-items: center; gap: 8px; }
 .popup p { margin: 3px 0; }
 .popup .muted { color: var(--muted); font-size: 12.5px; }

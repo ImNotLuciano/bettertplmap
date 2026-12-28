@@ -376,6 +376,23 @@
     renderAlerts();
   }
 
+  function vehiclePhoto(v) {
+    if (!window.VehiclePhotos) return null;
+    const route = routeOf(v.routeId);
+    const fleet = state.network && state.network.fleet[v.label];
+    const len = fleet ? parseFloat(fleet.length) : NaN;
+    let kind = "bus";
+    if (fleet && /tram|t\.p\./i.test(fleet.name)) kind = "tram";
+    else if (len >= 17 && len <= 19) kind = "articulated";
+    else if (!fleet && route && route.type === 0) kind = "tram";
+    else if (route && route.agency === "E") kind = "interurban";
+    // Small electrics are series ..E on tplitalia but plain numbers in the feed.
+    let label = v.label;
+    if (/^\d+$/.test(label) && fleet && /elettrico|bluebus|byd|indcar/i.test(fleet.name) &&
+        parseInt(label, 10) <= 99) label += "E";
+    return window.VehiclePhotos.photoFor(label, kind);
+  }
+
   // ---------- vehicle markers ----------
   function vehicleIcon(v) {
     const route = routeOf(v.routeId);
@@ -475,7 +492,9 @@
     const fleet = state.network && state.network.fleet[label];
     const age = v.timestamp ? Math.max(0, Math.round(Date.now() / 1000 - v.timestamp)) : null;
     const marker = state.markers.get(label);
+    const photo = vehiclePhoto(v);
     const base = `<div class="popup">
+      ${photo ? `<figure class="vehicle-photo"><img src="${photo.large}" alt="Foto di una vettura della stessa serie" loading="lazy" onerror="if(this.src!=='${photo.thumb}')this.src='${photo.thumb}';else this.closest('figure').remove()"><figcaption>Foto della serie · <a href="${photo.page}" target="_blank" rel="noopener">tplitalia.it</a></figcaption></figure>` : ""}
       <h3>${badge(route)} Vettura ${esc(label)}</h3>
       <p>${esc(route ? route.long : "Linea non indicata nel feed")}</p>
       ${fleet ? `<p class="muted">${esc(fleet.name)}${fleet.length ? ` · ${esc(fleet.length)} m` : ""}${fleet.capacity ? ` · capienza ${esc(fleet.capacity)}` : ""}${fleet.ac ? " · aria condizionata" : ""}</p>` : ""}
@@ -520,8 +539,9 @@
       const route = routeOf(v.routeId);
       const age = v.timestamp ? Math.round(Date.now() / 1000 - v.timestamp) : null;
       const stale = age !== null && age > (CFG.STALE_AFTER_S || 120);
+      const photo = vehiclePhoto(v);
       return `<li><button class="row" data-vehicle="${esc(v.label)}">
-        ${badge(route)}
+        ${photo ? `<img class="vehicle-thumb" src="${photo.thumb}" alt="" loading="lazy" onerror="this.remove()">` : badge(route)}
         <span class="row-main"><strong>Vettura ${esc(v.label)}</strong>
         <small>${esc(route ? route.long : "linea non indicata")}</small></span>
         <span class="row-side"><strong class="${stale ? "stale-pill" : "live-pill"}">${stale ? "vecchio" : "live"}</strong>
