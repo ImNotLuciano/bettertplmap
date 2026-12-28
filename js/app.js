@@ -1217,7 +1217,7 @@
       if (!drag) return;
       const dy = drag.y - e.clientY;
       if (Math.abs(dy) > 4) drag.moved = true;
-      const h = Math.min(innerHeight * 0.85, Math.max(64, drag.h + dy));
+      const h = Math.min(innerHeight * 0.85, Math.max(46, drag.h + dy));
       panel.style.height = h + "px";
     });
     const endDrag = () => {
@@ -1233,7 +1233,7 @@
         if (h < innerHeight * 0.25) { /* to normal */ }
         else if (h < innerHeight * 0.6) panel.classList.add("is-expanded");
         else panel.classList.add("is-collapsed");
-      } else if (h < innerHeight * 0.22) {
+      } else if (h < innerHeight * 0.26) {
         panel.classList.add("is-collapsed");
       } else if (h > innerHeight * 0.58) {
         panel.classList.add("is-expanded");
