@@ -99,7 +99,14 @@
       path = findIn(BUS, num, suffix) || findIn(INTERURBAN, num, suffix);
     }
     if (!path) return null;
+    // Exact photo of this very vehicle: tplitalia galleries name files
+    // <matricola>-01-800.jpg inside the series folder. Not every vehicle
+    // has been photographed, so callers fall back to the series photo.
+    const dir = path.slice(0, path.lastIndexOf("/") + 1);
+    const exactBase = suffix === "V" ? path : dir + num + suffix + "-01";
     return {
+      exactLarge: BASE + exactBase + "-800.jpg",
+      exactThumb: BASE + exactBase + "-120.jpg",
       large: BASE + path + "-800.jpg",
       thumb: BASE + path + "-120.jpg",
       page: BASE + page,

@@ -494,7 +494,7 @@
     const marker = state.markers.get(label);
     const photo = vehiclePhoto(v);
     const base = `<div class="popup">
-      ${photo ? `<figure class="vehicle-photo"><img src="${photo.large}" alt="Foto di una vettura della stessa serie" loading="lazy" onerror="if(this.src!=='${photo.thumb}')this.src='${photo.thumb}';else this.closest('figure').remove()"><figcaption>Foto della serie · <a href="${photo.page}" target="_blank" rel="noopener">tplitalia.it</a></figcaption></figure>` : ""}
+      ${photo ? `<figure class="vehicle-photo"><img src="${photo.exactLarge}" alt="Foto della vettura ${esc(label)}" loading="lazy" data-step="0" onerror="const s=+this.dataset.step;this.dataset.step=s+1;if(s===0){this.src='${photo.large}';this.closest('figure').querySelector('figcaption').innerHTML='Foto della serie (vettura ${esc(label)} non fotografata) · <a href=&quot;${photo.page}&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>tplitalia.it</a>'}else if(s===1)this.src='${photo.thumb}';else this.closest('figure').remove()"><figcaption>Vettura ${esc(label)} · foto <a href="${photo.page}" target="_blank" rel="noopener">tplitalia.it</a></figcaption></figure>` : ""}
       <h3>${badge(route)} Vettura ${esc(label)}</h3>
       <p>${esc(route ? route.long : "Linea non indicata nel feed")}</p>
       ${fleet ? `<p class="muted">${esc(fleet.name)}${fleet.length ? ` · ${esc(fleet.length)} m` : ""}${fleet.capacity ? ` · capienza ${esc(fleet.capacity)}` : ""}${fleet.ac ? " · aria condizionata" : ""}</p>` : ""}
@@ -541,7 +541,7 @@
       const stale = age !== null && age > (CFG.STALE_AFTER_S || 120);
       const photo = vehiclePhoto(v);
       return `<li><button class="row" data-vehicle="${esc(v.label)}">
-        ${photo ? `<img class="vehicle-thumb" src="${photo.thumb}" alt="" loading="lazy" onerror="this.remove()">` : badge(route)}
+        ${photo ? `<img class="vehicle-thumb" src="${photo.exactThumb}" alt="" loading="lazy" onerror="if(this.src!=='${photo.thumb}')this.src='${photo.thumb}';else this.remove()">` : badge(route)}
         <span class="row-main"><strong>Vettura ${esc(v.label)}</strong>
         <small>${esc(route ? route.long : "linea non indicata")}</small></span>
         <span class="row-side"><strong class="${stale ? "stale-pill" : "live-pill"}">${stale ? "vecchio" : "live"}</strong>
