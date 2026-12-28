@@ -31,6 +31,8 @@
     feedTimestamp: null,
     lineFilter: "all",
     currentStopId: null,
+    metroTrips: null,            // METROU trips for simulated M1 trains
+    metroPaths: {},              // direction -> densified station spline
   };
 
   // ---------- map ----------
@@ -175,7 +177,9 @@
           <span class="row-main"><strong>${esc(route.long || route.short)}</strong>
           <small>${esc(typeLabel(route))}${route.agency === "T" ? " · " + t("typeTourist") : ""}</small></span>
           <span class="row-side">${live
-            ? `<strong class="live-pill">${live} live</strong><small>${t("vehiclesNow")}</small>`
+            ? route.id === METRO_ROUTE
+              ? `<strong class="live-pill">${live} · ${t("metroPill")}</strong><small>${t("vehiclesScheduledNow")}</small>`
+              : `<strong class="live-pill">${live} live</strong><small>${t("vehiclesNow")}</small>`
             : `<small>${t("noVehicleInFeed")}</small>`}</span>
         </button></li>`;
     }).join("") || `<li><p class="hint">${t("noLineFound")}</p></li>`;
@@ -230,6 +234,132 @@
     if (fit && bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
   }
 
+
+  // ---------- simulated M1 metro (ONLY route METROU) ----------
+  // The M1 has no GPS in the feed, so its trains are simulated from the
+  // official timetable: position interpolated along the station spline
+  // between scheduled stops, ~20 s dwell, smoothstep ease in/out.
+  // No other line gets simulated positions (M1 sostitutivo included).
+  const METRO_ROUTE = "METROU";
+  const METRO_DWELL_S = 20;
+  function buildMetroPath(direction) {
+    const seq = (state.network.sequences || {})[`${METRO_ROUTE}|${direction}`];
+    if (!seq) return null;
+    const pts = seq.stops.map((id) => state.stopsById.get(id)).filter(Boolean)
+      .map((st) => ({ id: st.id, name: st.name, lat: st.lat, lon: st.lon }));
+    if (pts.length < 2) return null;
+    // Catmull-Rom through station coords, densified to ~12 m steps.
+    const dense = [];
+    const P = (i) => pts[Math.max(0, Math.min(pts.length - 1, i))];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+      const segLen = Math.hypot((p2.lat - p1.lat) * 111320,
+        (p2.lon - p1.lon) * 111320 * Math.cos(p1.lat * Math.PI / 180));
+      const steps = Math.max(2, Math.round(segLen / 12));
+      for (let j = 0; j < steps; j++) {
+        const u = j / steps, u2 = u * u, u3 = u2 * u;
+        const cr = (a, b, c, d) => 0.5 * ((2 * b) + (-a + c) * u +
+          (2 * a - 5 * b + 4 * c - d) * u2 + (-a + 3 * b - 3 * c + d) * u3);
+        dense.push([cr(p0.lat, p1.lat, p2.lat, p3.lat), cr(p0.lon, p1.lon, p2.lon, p3.lon)]);
+      }
+    }
+    dense.push([pts[pts.length - 1].lat, pts[pts.length - 1].lon]);
+    const cum = [0];
+    for (let i = 1; i < dense.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot((dense[i][0] - dense[i - 1][0]) * 111320,
+        (dense[i][1] - dense[i - 1][1]) * 111320 * Math.cos(dense[i][0] * Math.PI / 180)));
+    }
+    // Arc-length of each station on the spline (nearest dense point).
+    const stationS = pts.map((st) => {
+      let best = 0, bd = Infinity;
+      dense.forEach(([lat, lon], i) => {
+        const d = (lat - st.lat) ** 2 + (lon - st.lon) ** 2;
+        if (d < bd) { bd = d; best = i; }
+      });
+      return cum[best];
+    });
+    return { pts, dense, cum, stationS, total: cum[cum.length - 1] };
+  }
+  function metroPointAt(path, s) {
+    s = Math.max(0, Math.min(path.total, s));
+    let lo = 0, hi = path.cum.length - 1;
+    while (lo < hi - 1) { const mid = (lo + hi) >> 1; if (path.cum[mid] <= s) lo = mid; else hi = mid; }
+    const seg = path.cum[hi] - path.cum[lo] || 1;
+    const u = (s - path.cum[lo]) / seg;
+    const [lat1, lon1] = path.dense[lo], [lat2, lon2] = path.dense[hi];
+    const lat = lat1 + (lat2 - lat1) * u, lon = lon1 + (lon2 - lon1) * u;
+    const bearing = (Math.atan2((lon2 - lon1) * Math.cos(lat * Math.PI / 180), lat2 - lat1)
+      * 180 / Math.PI + 360) % 360;
+    return { lat, lon, bearing };
+  }
+  async function initMetro() {
+    if (!state.network || state.metroTrips) return;
+    const data = await loadRouteData(METRO_ROUTE);
+    state.metroTrips = data.trips || {};
+    state.metroPaths = { 0: buildMetroPath(0), 1: buildMetroPath(1) };
+    mergeVehicles();
+    renderVehicleMarkers();
+    renderLines();
+    renderVehicles();
+  }
+  function metroTrainAt(tripId, trip, now) {
+    const path = state.metroPaths[trip.d];
+    if (!path || !trip.stops.length) return null;
+    const base = romeMidnightEpoch((state.network.meta || {}).service_date, trip.day || 0);
+    const stops = trip.stops;
+    const firstDep = base + stops[0][3];
+    const lastArr = base + stops[stops.length - 1][2];
+    if (now < firstDep || now > lastArr) return null;
+    // Station index in path order: trip stops follow the sequence order.
+    let s = null, nextIdx = null, atStation = false;
+    for (let i = 0; i < stops.length; i++) {
+      const arr = base + stops[i][2];
+      const dep = i === stops.length - 1 ? arr : Math.max(base + stops[i][3], arr + (i === 0 ? 0 : METRO_DWELL_S));
+      if (now <= dep) {
+        if (now >= arr || i === 0) { s = path.stationS[i]; atStation = true; nextIdx = Math.min(i + 1, stops.length - 1); }
+        break;
+      }
+      if (i < stops.length - 1) {
+        const nextArr = base + stops[i + 1][2];
+        if (now < nextArr) {
+          const u = (now - dep) / Math.max(1, nextArr - dep);
+          const ease = u * u * (3 - 2 * u); // smoothstep
+          s = path.stationS[i] + (path.stationS[i + 1] - path.stationS[i]) * ease;
+          nextIdx = i + 1;
+          break;
+        }
+      }
+    }
+    if (s === null) { s = path.total; atStation = true; nextIdx = stops.length - 1; }
+    const pos = metroPointAt(path, s);
+    const nextStop = state.stopsById.get(stops[nextIdx][1]);
+    return {
+      label: `M1-${tripId}`,
+      routeId: METRO_ROUTE,
+      lineName: "M1",
+      lat: pos.lat, lon: pos.lon, bearing: pos.bearing,
+      directionId: trip.d,
+      tripId,
+      timestamp: now,
+      source: "scheduled",
+      simulated: true,
+      headsign: trip.h,
+      nextStopName: nextStop ? nextStop.name : "",
+      nextStopId: stops[nextIdx][1],
+      nextArrival: base + stops[nextIdx][2],
+      atStation,
+    };
+  }
+  function metroVehicles(now) {
+    if (!state.metroTrips) return [];
+    const out = [];
+    for (const [tripId, trip] of Object.entries(state.metroTrips)) {
+      const v = metroTrainAt(tripId, trip, now);
+      if (v) out.push(v);
+    }
+    return out;
+  }
+
   // ---------- realtime ----------
   // Two live sources, merged by vehicle number; the fresher position wins
   // and each vehicle keeps its source label for the popup.
@@ -255,6 +385,7 @@
     for (const v of merged.values()) {
       v.outOfService = haveUpdates && !v.tripId && !state.updatesByLabel.has(v.label);
     }
+    for (const v of metroVehicles(now)) merged.set(v.label, v);
     state.vehicles = merged;
   }
   let renderTimer = null, listTimer = null;
@@ -367,7 +498,7 @@
   function updateLiveBox() {
     const now = Date.now() / 1000;
     const fresh = [...state.vehicles.values()]
-      .filter((v) => !v.timestamp || now - v.timestamp <= (CFG.STALE_AFTER_S || 120)).length;
+      .filter((v) => !v.simulated && (!v.timestamp || now - v.timestamp <= (CFG.STALE_AFTER_S || 120))).length;
     $("#liveCount").textContent = state.vehicles.size ? String(fresh) : "—";
     $("#liveUpdated").textContent = state.feedTimestamp
       ? fmtClock(state.feedTimestamp)
@@ -389,7 +520,7 @@
   }
 
   function vehiclePhoto(v) {
-    if (!window.VehiclePhotos) return null;
+    if (!window.VehiclePhotos || v.simulated) return null;
     const route = routeOf(v.routeId);
     const fleet = state.network && state.network.fleet[v.label];
     // Subcontractor fleets (Giachino, Bus Company, ...) and test rigs are
@@ -510,6 +641,22 @@
     const age = v.timestamp ? Math.max(0, Math.round(Date.now() / 1000 - v.timestamp)) : null;
     const marker = state.markers.get(label);
     const photo = vehiclePhoto(v);
+    if (v.simulated) {
+      const dest = (v.headsign || "").replace(/^Metro\s+/i, "");
+      const base = `<div class="popup">
+        <h3>${badge(route)} ${esc(t("metroTrain", { dest }))} <span class="oos-tag">${t("metroPill")}</span></h3>
+        <p class="muted">${t("metroSimulatedNote")}</p>
+        <p>${v.atStation ? t("metroAtStation") : t("metroNextStation")} <strong>${esc(v.nextStopName)}</strong>
+        · ${esc(t("metroScheduledArrival", { time: fmtClock(v.nextArrival) }))}</p>
+        <p class="muted">${t("metroSimulated")}</p>
+        <div class="popup-actions">
+          <button data-follow="${esc(label)}">${state.followLabel === label ? t("stopFollowing") : t("followVehicle")}</button>
+          <button class="f3d-open" data-follow3d="${esc(label)}">${t("follow3d")}</button>
+        </div>
+      </div>`;
+      if (marker) marker.bindPopup(base, { autoPan: false }).openPopup();
+      return;
+    }
     const base = `<div class="popup">
       ${photo ? `<figure class="vehicle-photo"><img src="${photo.exactLarge}" alt="${esc(t("photoAlt", { label }))}" loading="lazy" data-step="0" onerror="const s=+this.dataset.step;this.dataset.step=s+1;if(s===0){this.src='${photo.large}';this.closest('figure').querySelector('figcaption').innerHTML='${esc(t("photoSeries", { label }))} · <a href=&quot;${photo.page}&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>tplitalia.it</a>'}else if(s===1)this.src='${photo.thumb}';else this.closest('figure').remove()"><figcaption>${esc(t("vehicle", { label }))} · ${t("photoCredit")} <a href="${photo.page}" target="_blank" rel="noopener">tplitalia.it</a></figcaption></figure>` : ""}
       <h3>${badge(route)} ${esc(t("vehicle", { label }))}${v.outOfService ? ` <span class="oos-tag">${t("outOfService")}</span>` : ""}</h3>
@@ -541,7 +688,9 @@
       const route = routeOf(v.routeId);
       const fleet = state.network && state.network.fleet[label];
       const shapes = (state.network.shapes || {})[v.routeId] || {};
-      const shape = shapes[String(v.directionId ?? 0)] || shapes["0"] || shapes["1"] || null;
+      const metroPath = v.simulated ? state.metroPaths[v.directionId] : null;
+      const shape = metroPath ? metroPath.dense
+        : shapes[String(v.directionId ?? 0)] || shapes["0"] || shapes["1"] || null;
       const stops = [];
       const seenStops = new Set();
       for (const [key, seq] of Object.entries(state.network.sequences || {})) {
@@ -555,7 +704,17 @@
       }
       let info = { title: t("vehicle", { label }), sub: route ? route.long : "", stale: false };
       const refreshInfo = async () => {
-        const cur = state.vehicles.get(label);
+        const cur = v.simulated
+          ? metroTrainAt(v.tripId, state.metroTrips[v.tripId], Date.now() / 1000)
+          : state.vehicles.get(label);
+        if (v.simulated) {
+          info = {
+            title: `M1 · ${t("metroTrain", { dest: (v.headsign || "").replace(/^Metro\s+/i, "") })}`,
+            sub: cur ? `${t("metroNextStation")} ${cur.nextStopName} · ${fmtClock(cur.nextArrival)} · ${t("metroSimulated")}` : "",
+            stale: false,
+          };
+          return;
+        }
         const { trip, nextStop } = cur ? await vehicleDetails(cur) : {};
         info = {
           title: `${route ? route.short + " · " : ""}${t("vehicle", { label })}${fleet ? " · " + fleet.name : ""}`,
@@ -574,14 +733,22 @@
       window.Follow3D.open({
         label,
         vehicle: v,
-        fleetName: fleet ? fleet.name : "",
-        lengthM: fleet ? parseFloat(fleet.length) : NaN,
+        fleetName: v.simulated ? "Metro VAL 208" : fleet ? fleet.name : "",
+        lengthM: v.simulated ? 52 : fleet ? parseFloat(fleet.length) : NaN,
         routeType: route ? route.type : null,
         color: route ? parseInt(route.color, 16) : 0xffd400,
         shape,
-        stops,
-        getVehicle: () => state.vehicles.get(label) || null,
-        getOthers: () => [...state.vehicles.values()].map((o) => {
+        stops: v.simulated && metroPath
+          ? metroPath.pts.map((p) => ({ id: p.id, name: p.name, lat: p.lat, lon: p.lon }))
+          : stops,
+        metroTunnel: !!v.simulated,
+        directionId: v.directionId,
+        getVehicle: () => v.simulated
+          ? metroTrainAt(v.tripId, state.metroTrips[v.tripId], Date.now() / 1000)
+          : state.vehicles.get(label) || null,
+        getOthers: () => [...state.vehicles.values()]
+          .filter((o) => !v.simulated || o.simulated)
+          .map((o) => {
           const r = routeOf(o.routeId);
           const f = state.network && state.network.fleet[o.label];
           return {
@@ -590,8 +757,10 @@
             fleetName: f ? f.name : "",
             lengthM: f ? parseFloat(f.length) : NaN,
             routeType: r ? r.type : null,
+            directionId: o.directionId,
+            simulated: !!o.simulated,
           };
-        }),
+          }),
         getStopHtml: async (stopId) => {
           const stop = state.stopsById.get(stopId);
           if (!stop) return `<p>${t("stopNotFound")}</p>`;
@@ -635,7 +804,7 @@
   function renderVehicles() {
     const match = parseVehicleQuery($("#vehicleSearch").value);
     const list = [...state.vehicles.values()]
-      .filter((v) => match(String(v.label)))
+      .filter((v) => match(String(v.label)) || (v.simulated && "m1".startsWith($("#vehicleSearch").value.trim().toLowerCase()) && $("#vehicleSearch").value.trim()))
       .sort((a, b) => String(a.label).localeCompare(String(b.label), undefined, { numeric: true }));
     $("#vehicleList").innerHTML = list.slice(0, 200).map((v) => {
       const route = routeOf(v.routeId);
@@ -644,10 +813,10 @@
       const photo = vehiclePhoto(v);
       return `<li><button class="row" data-vehicle="${esc(v.label)}">
         ${photo ? `<img class="vehicle-thumb" src="${photo.exactThumb}" alt="" loading="lazy" onerror="if(this.src!=='${photo.thumb}')this.src='${photo.thumb}';else this.remove()">` : badge(route)}
-        <span class="row-main"><strong>${esc(t("vehicle", { label: v.label }))}</strong>
+        <span class="row-main"><strong>${v.simulated ? esc(t("metroTrain", { dest: (v.headsign || "").replace(/^Metro\s+/i, "") })) : esc(t("vehicle", { label: v.label }))}</strong>
         <small>${esc(route ? route.long : t("lineNotIndicated"))}</small></span>
-        <span class="row-side"><strong class="${v.outOfService ? "oos-pill" : stale ? "stale-pill" : "live-pill"}">${v.outOfService ? t("outOfService") : stale ? t("stale") : "live"}</strong>
-        <small>${age !== null ? t("secondsAgo", { age }) : ""}</small></span>
+        <span class="row-side"><strong class="${v.outOfService ? "oos-pill" : stale ? "stale-pill" : "live-pill"}">${v.simulated ? t("metroPill") : v.outOfService ? t("outOfService") : stale ? t("stale") : "live"}</strong>
+        <small>${v.simulated ? esc(v.nextStopName || "") : age !== null ? t("secondsAgo", { age }) : ""}</small></span>
       </button></li>`;
     }).join("") || `<li><p class="hint">${t("noVehicleSearch")}</p></li>`;
   }
@@ -1057,6 +1226,17 @@
       renderLines();
     }
     startMaTO();
+    initMetro();
+    setInterval(() => {
+      if (!state.metroTrips) return;
+      mergeVehicles();
+      renderVehicleMarkers();
+      if (state.followLabel && state.followLabel.startsWith("M1-")) {
+        const mv = state.vehicles.get(state.followLabel);
+        if (mv) map.panTo([mv.lat, mv.lon], { animate: true });
+      }
+    }, 2000);
+    setInterval(renderLines, 30000);
     await refreshRealtime();
     refreshAlerts();
     syncUrl(); // drop any stale ?stop= from older links

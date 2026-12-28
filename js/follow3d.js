@@ -39,6 +39,7 @@
     for (const [lo, hi, suf, key] of MODELS) {
       if (num >= lo && num <= hi && suf === suffix) best = key; // last match wins
     }
+    if (routeType === 1 || (fleetName && /metro|val\s?208/i.test(fleetName))) return "VAL208";
     if (best) return best;
     // Fallback by kind so every vehicle still gets a sensible model.
     const isTram = (fleetName && /tram|t\.p\./i.test(fleetName)) || routeType === 0;
@@ -122,12 +123,14 @@
     const scene = new THREE.Scene();
     const hour = new Date().getHours();
     const night = hour < 7 || hour >= 19;
-    scene.background = new THREE.Color(night ? 0x0d1626 : 0xbfd9ea);
-    scene.fog = new THREE.Fog(night ? 0x0d1626 : 0xbfd9ea, 220, 900);
+    const tunnel = !!ctx.metroTunnel; // M1 only: underground, no outside world
+    scene.background = new THREE.Color(tunnel ? 0x07090c : night ? 0x0d1626 : 0xbfd9ea);
+    scene.fog = new THREE.Fog(tunnel ? 0x07090c : night ? 0x0d1626 : 0xbfd9ea,
+      tunnel ? 60 : 220, tunnel ? 300 : 900);
     const camera = new THREE.PerspectiveCamera(55, 1, 0.5, 3000);
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a97a5, night ? 0.55 : 0.95));
-    const sun = new THREE.DirectionalLight(0xffffff, night ? 0.7 : 1.9);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8a97a5, tunnel ? 0.75 : night ? 0.55 : 0.95));
+    const sun = new THREE.DirectionalLight(0xffffff, tunnel ? 0.55 : night ? 0.7 : 1.9);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
@@ -143,7 +146,7 @@
     // --- ground tiles ---
     const Z = 19;
     let ground = null, groundCenter = null;
-    function buildGround() {
+    function buildGroundTiles() {
       const [cx, cy] = tileXY(ref.lat, ref.lon, Z);
       const [nwLat, nwLon] = tileNW(cx - 4, cy - 4, Z);
       const [seLat, seLon] = tileNW(cx + 5, cy + 5, Z);
@@ -174,6 +177,176 @@
       groundCenter = { ...ref };
     }
 
+
+    // --- M1 tunnel (only ctx.metroTunnel): concrete tube along the exact
+    // route spline, twin VAL guideways, wall lights, stations with
+    // platform screen doors. Window +-260 m around the train, rebuilt on
+    // rebase. Opposite track is 3.6 m to the left of travel.
+    let tunnelGroup = null;
+    const TUNNEL_MATS = {};
+    function tunnelMats() {
+      if (TUNNEL_MATS.wall) return TUNNEL_MATS;
+      TUNNEL_MATS.wall = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x3a3f45, side: THREE.DoubleSide });
+      TUNNEL_MATS.floor = new THREE.MeshLambertMaterial({ color: 0x3c4046, side: THREE.DoubleSide });
+      TUNNEL_MATS.bed = new THREE.MeshLambertMaterial({ color: 0x8b8f94, side: THREE.DoubleSide });
+      TUNNEL_MATS.rail = new THREE.MeshLambertMaterial({ color: 0x2b2e33, side: THREE.DoubleSide });
+      TUNNEL_MATS.light = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
+      TUNNEL_MATS.glass = new THREE.MeshLambertMaterial({
+        color: 0x9fc4d8, transparent: true, opacity: 0.35, side: THREE.DoubleSide });
+      TUNNEL_MATS.frame = new THREE.MeshLambertMaterial({ color: 0xd7dade });
+      TUNNEL_MATS.yellow = new THREE.MeshBasicMaterial({ color: 0xffd400 });
+      TUNNEL_MATS.platform = new THREE.MeshLambertMaterial({ color: 0xb9bcc0 });
+      TUNNEL_MATS.sign = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      return TUNNEL_MATS;
+    }
+    // Ribbon strip along shape between s0..s1 at lateral offset, width w, height y.
+    function ribbon(s0, s1, offset, w, y, mat, step = 10) {
+      const pos = [];
+      const samples = [];
+      for (let s = s0; s <= s1; s += step) samples.push(s);
+      if (samples[samples.length - 1] < s1) samples.push(s1);
+      const pts = samples.map((s) => {
+        const [x, z] = pointAtS(s);
+        const [x2, z2] = pointAtS(Math.min(s + 2, shapeCum[shapeCum.length - 1]));
+        let dx = x2 - x, dz = z2 - z;
+        const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+        const rx = -dz, rz = dx; // right of travel
+        const [ox, oz] = toMeters(ref.lat, ref.lon, shapeRef);
+        return { cx: x - ox + rx * offset, cz: z - oz + rz * offset, rx, rz, dx, dz };
+      });
+      for (let i = 0; i < pts.length - 1; i++) {
+        const a = pts[i], b = pts[i + 1];
+        const quad = [
+          [a.cx - a.rx * w / 2, y, a.cz - a.rz * w / 2], [a.cx + a.rx * w / 2, y, a.cz + a.rz * w / 2],
+          [b.cx + b.rx * w / 2, y, b.cz + b.rz * w / 2], [b.cx - b.rx * w / 2, y, b.cz - b.rz * w / 2]];
+        pos.push(...quad[0], ...quad[1], ...quad[2], ...quad[0], ...quad[2], ...quad[3]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.computeVertexNormals();
+      return new THREE.Mesh(geo, mat);
+    }
+    function orientedBox(s, offset, y, len, h, w, mat) {
+      const [x, z] = pointAtS(s);
+      const [x2, z2] = pointAtS(Math.min(s + 2, shapeCum[shapeCum.length - 1]));
+      let dx = x2 - x, dz = z2 - z;
+      const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+      const rx = -dz, rz = dx;
+      const [ox, oz] = toMeters(ref.lat, ref.lon, shapeRef);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), mat);
+      mesh.position.set(x - ox + rx * offset, y, z - oz + rz * offset);
+      mesh.rotation.y = Math.atan2(dx, dz);
+      return mesh;
+    }
+    function buildTunnel() {
+      if (!tunnel) { buildGroundTiles(); return; }
+      if (tunnelGroup) {
+        world.remove(tunnelGroup);
+        tunnelGroup.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+      }
+      tunnelGroup = new THREE.Group();
+      const M = tunnelMats();
+      const total = shapeCum[shapeCum.length - 1];
+      const _savedSnap = snapIdx; snapIdx = -1;
+      const _proj = projectOnShape((ctx.getVehicle && ctx.getVehicle()) || ctx.vehicle);
+      snapIdx = _savedSnap;
+      const center = dispS !== null ? dispS : (_proj?.s || 0);
+      const s0 = Math.max(0, center - 260), s1 = Math.min(total, center + 260);
+      // Arched concrete tube: elliptical profile, centre 1.8 m left of the
+      // followed track so both guideways fit (followed 0, opposite -3.6).
+      const profile = [];
+      for (let i = 0; i <= 14; i++) {
+        const a = Math.PI - (i / 14) * Math.PI; // left wall -> crown -> right wall
+        profile.push([-1.8 + Math.cos(a) * 5.6, Math.max(0, Math.sin(a)) * 5.4]);
+      }
+      const samples = [];
+      for (let s = s0; s <= s1; s += 10) samples.push(s);
+      if (samples[samples.length - 1] < s1) samples.push(s1);
+      const frames = samples.map((s) => {
+        const [x, z] = pointAtS(s);
+        const [x2, z2] = pointAtS(Math.min(s + 2, total));
+        let dx = x2 - x, dz = z2 - z;
+        const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+        const [ox, oz] = toMeters(ref.lat, ref.lon, shapeRef);
+        return { x: x - ox, z: z - oz, rx: -dz, rz: dx };
+      });
+      const pos = [], col = [];
+      const cWall = new THREE.Color(0x9aa0a6), cDark = new THREE.Color(0x6d7278);
+      for (let i = 0; i < frames.length - 1; i++) {
+        for (let j = 0; j < profile.length - 1; j++) {
+          const quad = [[i, j], [i, j + 1], [i + 1, j + 1], [i + 1, j]].map(([fi, pj]) => {
+            const f = frames[fi], [off, y] = profile[pj];
+            return [f.x + f.rx * off, y, f.z + f.rz * off];
+          });
+          const c = (Math.floor(samples[i] / 10) % 2 === 0) ? cWall : cDark; // segment rings
+          for (const v of [quad[0], quad[1], quad[2], quad[0], quad[2], quad[3]]) {
+            pos.push(...v); col.push(c.r, c.g, c.b);
+          }
+        }
+      }
+      const tubeGeo = new THREE.BufferGeometry();
+      tubeGeo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      tubeGeo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+      tubeGeo.computeVertexNormals();
+      tunnelGroup.add(new THREE.Mesh(tubeGeo, M.wall));
+      // Floor + twin VAL guideways (concrete bed, central rail, side bars).
+      tunnelGroup.add(ribbon(s0, s1, -1.8, 11.4, -0.05, M.floor));
+      for (const off of [0, -3.6]) {
+        tunnelGroup.add(ribbon(s0, s1, off, 2.3, 0.06, M.bed));
+        tunnelGroup.add(ribbon(s0, s1, off, 0.5, 0.16, M.rail));
+        tunnelGroup.add(ribbon(s0, s1, off - 1.05, 0.18, 0.35, M.rail));
+        tunnelGroup.add(ribbon(s0, s1, off + 1.05, 0.18, 0.35, M.rail));
+      }
+      // Wall lights both sides + cable tray line.
+      for (let s = Math.ceil(s0 / 12) * 12; s < s1; s += 12) {
+        tunnelGroup.add(orientedBox(s, 3.55, 3.4, 1.6, 0.18, 0.3, M.light));
+        tunnelGroup.add(orientedBox(s + 6, -7.15, 3.4, 1.6, 0.18, 0.3, M.light));
+      }
+      tunnelGroup.add(ribbon(s0, s1, 3.7, 0.35, 2.2, M.rail));
+      tunnelGroup.add(ribbon(s0, s1, -7.3, 0.35, 2.2, M.rail));
+      // Stations near the window: platform + screen doors + sign, both tracks.
+      const savedSnapIdx = snapIdx;
+      for (const st of ctx.stops || []) {
+        const proj = projectOnShape({ lat: st.lat, lon: st.lon });
+        if (!proj || proj.s < s0 + 30 || proj.s > s1 - 30) continue;
+        const ss = proj.s;
+        for (const side of [1, -1]) {
+          const doorOff = side > 0 ? 1.65 : -5.25;   // platform edge line
+          const platOff = side > 0 ? 2.75 : -6.35;   // platform slab centre
+          for (let ds = -26; ds < 26; ds += 13) {
+            tunnelGroup.add(orientedBox(ss + ds + 6.5, platOff, 0.55, 13, 1.1, 2.1, M.platform));
+            tunnelGroup.add(orientedBox(ss + ds + 6.5, doorOff, 2.25, 13, 2.3, 0.08, M.glass));
+            tunnelGroup.add(orientedBox(ss + ds + 6.5, doorOff, 3.48, 13, 0.16, 0.14, M.frame));
+          }
+          for (let ds = -26; ds <= 26; ds += 4.33) {
+            tunnelGroup.add(orientedBox(ss + ds, doorOff, 2.25, 0.16, 2.3, 0.16, M.frame));
+          }
+          for (let ds = -19.5; ds <= 19.5; ds += 13) {
+            tunnelGroup.add(orientedBox(ss + ds, doorOff, 1.35, 0.5, 0.5, 0.2, M.yellow));
+          }
+          // brighter station lighting strip
+          tunnelGroup.add(orientedBox(ss, platOff, 4.6, 52, 0.15, 0.8, M.light));
+          // station name sign facing the track
+          const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 128;
+          const g = cv.getContext("2d");
+          g.fillStyle = "#101418"; g.fillRect(0, 0, 1024, 128);
+          g.fillStyle = "#ff0000"; g.fillRect(0, 0, 150, 128);
+          g.fillStyle = "#fff"; g.font = "800 72px system-ui, sans-serif";
+          g.textAlign = "center"; g.textBaseline = "middle";
+          g.fillText("M1", 75, 68);
+          g.textAlign = "left";
+          g.fillText((st.name || "").replace(/^Metro\s+/i, ""), 185, 68);
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const sign = orientedBox(ss, doorOff + (side > 0 ? 0.35 : -0.35), 3.95, 14, 1.15, 0.1,
+            new THREE.MeshBasicMaterial({ map: tex }));
+          tunnelGroup.add(sign);
+        }
+      }
+      snapIdx = savedSnapIdx;
+      world.add(tunnelGroup);
+    }
+
     // --- route line + stops ---
     let routeGroup = null;
     function buildRoute() {
@@ -184,27 +357,32 @@
         const [x, z] = toMeters(lat, lon, ref);
         return new THREE.Vector3(x, 0.15, z);
       });
-      const line = new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color: ctx.color || 0xffd400 }));
-      routeGroup.add(line);
+      if (!tunnel) {
+        const line = new THREE.Line(
+          new THREE.BufferGeometry().setFromPoints(pts),
+          new THREE.LineBasicMaterial({ color: ctx.color || 0xffd400 }));
+        routeGroup.add(line);
+      }
       const stopGeo = new THREE.CylinderGeometry(1.1, 1.1, 0.3, 16);
       const stopMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
       const ringMat = new THREE.MeshLambertMaterial({ color: ctx.color || 0xffd400 });
       for (const s of ctx.stops || []) {
         const [x, z] = toMeters(s.lat, s.lon, ref);
         if (Math.abs(x) > 600 || Math.abs(z) > 600) continue;
-        const disc = new THREE.Mesh(stopGeo, ringMat);
-        disc.position.set(x, 0.15, z);
-        disc.userData.stop = s;
-        const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.34, 16), stopMat);
-        inner.position.set(x, 0.17, z);
-        inner.userData.stop = s;
-        const hit = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 2.5, 10),
+        const hit = new THREE.Mesh(new THREE.CylinderGeometry(tunnel ? 5 : 3.2, tunnel ? 5 : 3.2, tunnel ? 5 : 2.5, 10),
           new THREE.MeshBasicMaterial({ visible: false }));
-        hit.position.set(x, 1.2, z);
+        hit.position.set(x, tunnel ? 2.5 : 1.2, z);
         hit.userData.stop = s;
-        routeGroup.add(disc, inner, hit);
+        routeGroup.add(hit);
+        if (!tunnel) {
+          const disc = new THREE.Mesh(stopGeo, ringMat);
+          disc.position.set(x, 0.15, z);
+          disc.userData.stop = s;
+          const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.34, 16), stopMat);
+          inner.position.set(x, 0.17, z);
+          inner.userData.stop = s;
+          routeGroup.add(disc, inner);
+        }
       }
       world.add(routeGroup);
     }
@@ -260,7 +438,15 @@
             entry.modelLoaded = true;
           });
         }
-        entry.holder.position.set(x, 0, z);
+        let ox = x, oz = z;
+        if (tunnel && v.directionId !== undefined && ctx.directionId !== undefined &&
+            v.directionId !== ctx.directionId && Number.isFinite(v.bearing)) {
+          // Opposite track: 3.6 m to the left of the followed direction,
+          // i.e. to the right of the oncoming train's own heading.
+          const br = v.bearing * Math.PI / 180;
+          ox += Math.cos(br) * 3.6; oz += Math.sin(br) * 3.6;
+        }
+        entry.holder.position.set(ox, 0, oz);
         if (Number.isFinite(v.bearing)) entry.holder.rotation.y = -v.bearing * Math.PI / 180;
       }
       for (const [label, entry] of others) {
@@ -275,7 +461,16 @@
       new THREE.OctahedronGeometry(1.15),
       new THREE.MeshLambertMaterial({ color: 0x37e05a, emissive: 0x1d9e3d }));
     plumbob.scale.y = 1.7;
-    plumbob.position.y = 7.2;
+    plumbob.position.y = tunnel ? 4.7 : 7.2;
+    if (tunnel) {
+      const head = new THREE.SpotLight(0xfff2d8, 260, 90, 0.5, 0.55, 1.6);
+      head.position.set(0, 2.6, -8);
+      head.target.position.set(0, 0.6, -60);
+      vehicleGroup.add(head); vehicleGroup.add(head.target);
+      const glow = new THREE.PointLight(0xffe9c4, 60, 42, 1.7);
+      glow.position.set(0, 3.4, 0);
+      vehicleGroup.add(glow);
+    }
     vehicleGroup.add(plumbob);
     let model = null;
     try {
@@ -294,7 +489,7 @@
     }
 
     // --- camera orbit (360) ---
-    const cam = { az: null, pol: 1.08, dist: 42 }; // az set behind vehicle on first frame
+    const cam = { az: null, pol: tunnel ? 1.48 : 1.08, dist: tunnel ? 30 : 42 }; // az set behind vehicle on first frame
     const pointers = new Map();
     let lastPinch = 0;
     canvas.addEventListener("pointerdown", (e) => {
@@ -307,11 +502,11 @@
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size === 1) {
         cam.az -= (e.clientX - px) * 0.006;
-        cam.pol = Math.min(1.52, Math.max(0.08, cam.pol - (e.clientY - py) * 0.006));
+        cam.pol = Math.min(1.52, Math.max(tunnel ? 0.55 : 0.08, cam.pol - (e.clientY - py) * 0.006));
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (lastPinch) cam.dist = Math.min(220, Math.max(14, cam.dist * lastPinch / d));
+        if (lastPinch) cam.dist = Math.min(tunnel ? 55 : 220, Math.max(10, cam.dist * lastPinch / d));
         lastPinch = d;
       }
     });
@@ -351,19 +546,17 @@
     canvas.addEventListener("pointercancel", endPointer);
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
-      cam.dist = Math.min(220, Math.max(14, cam.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
+      cam.dist = Math.min(tunnel ? 55 : 220, Math.max(10, cam.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
     }, { passive: false });
     overlay.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click", () => {
-      if (b.dataset.cam === "chase") { cam.az = headingRad; cam.pol = 1.12; cam.dist = 40; }
-      if (b.dataset.cam === "side") { cam.az = headingRad + Math.PI / 2; cam.pol = 1.25; cam.dist = 46; }
-      if (b.dataset.cam === "top") { cam.pol = 0.12; cam.dist = 90; }
+      if (b.dataset.cam === "chase") { cam.az = tunnel ? -headingRad : headingRad; cam.pol = tunnel ? 1.48 : 1.12; cam.dist = tunnel ? 30 : 40; }
+      if (b.dataset.cam === "side") { cam.az = headingRad + Math.PI / 2; cam.pol = 1.25; cam.dist = tunnel ? 13 : 46; }
+      if (b.dataset.cam === "top") { cam.pol = tunnel ? 0.95 : 0.12; cam.dist = tunnel ? 22 : 90; }
     }));
 
     // --- live movement with smoothing ---
-    let disp = null, headingRad = 0, headingTarget = null, speedKmh = 0, lastPos = null, lastT = performance.now(), lastFix = null;
+    let disp = null, headingRad = Number.isFinite(ctx.vehicle.bearing) ? ctx.vehicle.bearing * Math.PI / 180 : 0, headingTarget = null, speedKmh = 0, lastPos = null, lastT = performance.now(), lastFix = null;
     let hudTimer = 0, othersTimer = 0;
-    buildGround(); buildRoute();
-
     // --- snap to route shape: GPS sources jump around, the road doesn't ---
     const shapeRef = ctx.shape && ctx.shape.length ? { lat: ctx.shape[0][0], lon: ctx.shape[0][1] } : null;
     const shapePts = shapeRef ? ctx.shape.map(([lat, lon]) => toMeters(lat, lon, shapeRef)) : [];
@@ -403,6 +596,8 @@
               shapePts[i][1] + (shapePts[i + 1][1] - shapePts[i][1]) * t];
     }
 
+    buildTunnel(); buildRoute();
+
     function resize() {
       const w = overlay.clientWidth, h = overlay.clientHeight;
       renderer.setSize(w, h, false);
@@ -423,7 +618,7 @@
         if (Math.hypot(rx, rz) > 130) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
-          buildGround(); buildRoute();
+          buildTunnel(); buildRoute();
           for (const entry of others.values()) world.remove(entry.holder);
           others.clear();
         }
@@ -484,12 +679,12 @@
           headingRad += diff * Math.min(1, dt * 1.8);
         }
         lastPos = { ...disp };
-        if (cam.az === null) cam.az = headingRad - 0.65;
+        if (cam.az === null) cam.az = tunnel ? -headingRad : headingRad - 0.65;
       }
       if (disp) {
         vehicleGroup.position.set(disp.x, 0, disp.z);
         plumbob.rotation.y = now / 450;
-        plumbob.position.y = 7.2 + Math.sin(now / 380) * 0.45;
+        plumbob.position.y = (tunnel ? 4.7 : 7.2) + Math.sin(now / 380) * 0.3;
         vehicleGroup.rotation.y = -headingRad;
         sun.position.set(disp.x + 80, 120, disp.z - 60);
         sun.target.position.set(disp.x, 0, disp.z);
@@ -499,7 +694,7 @@
         camera.position.set(cx, cy, cz);
         camera.lookAt(disp.x, 2, disp.z);
       }
-      if (now - othersTimer > 2000) { othersTimer = now; syncOthers(); }
+      if (now - othersTimer > (tunnel ? 500 : 2000)) { othersTimer = now; syncOthers(); }
       if (now - hudTimer > 1000) {
         hudTimer = now;
         const info = ctx.getInfo();
