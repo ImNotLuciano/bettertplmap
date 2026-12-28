@@ -221,7 +221,7 @@
       if (!elements) {
         const dLat = 0.0032, dLon = 0.0045;
         const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
-        const query = `[out:json][timeout:20];way["building"](${bbox});out geom 800;`;
+        const query = `[out:json][timeout:20];(way["building"](${bbox});relation["building"](${bbox}););out geom 1000;`;
         let data = null;
         for (const host of ["overpass-api.de", "overpass.private.coffee", "overpass.kumi.systems"]) {
           try {
@@ -255,18 +255,53 @@
       const palette = night
         ? [0x2a3648, 0x323f55, 0x27334a, 0x38465e]
         : [0xc8a488, 0xb98d6b, 0xd6bfa4, 0xa87f63, 0xcbb59b, 0xbfae94];
-      for (const el of data.elements || []) {
-        if (!el.geometry || el.geometry.length < 4) continue;
+      // Real heights where OSM has them; otherwise estimate from building
+      // type + footprint (Turin blocks are mostly 5-6 floors, ~17 m).
+      const TYPE_H = { apartments: 17, residential: 15, house: 8, detached: 8,
+        church: 22, chapel: 12, castle: 25, university: 18, public: 17,
+        office: 18, theatre: 16, retail: 8, commercial: 10, kiosk: 3.5,
+        garage: 3, garages: 3, shed: 3, industrial: 9, warehouse: 9,
+        school: 14, hospital: 16, hotel: 18, train_station: 14, bridge: 6 };
+      function heightFor(el, pts) {
         const tags = el.tags || {};
-        let height = parseFloat(tags.height);
-        if (!Number.isFinite(height)) {
+        let h = parseFloat(tags.height);
+        if (!Number.isFinite(h)) {
           const levels = parseFloat(tags["building:levels"]);
-          height = Number.isFinite(levels) ? levels * 3.1 : 10 + (el.id % 4) * 3;
+          if (Number.isFinite(levels)) {
+            h = levels * 3.3 + (parseFloat(tags["roof:levels"]) || 0) * 2;
+          }
         }
-        height = Math.min(120, Math.max(3, height));
+        if (!Number.isFinite(h)) {
+          h = TYPE_H[tags.building];
+          if (!h) {
+            let area = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+              area += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1];
+            }
+            area = Math.abs(area) / 2;
+            h = area > 900 ? 18 : area > 400 ? 16 : area > 150 ? 13 : area > 60 ? 10 : 7;
+          }
+          h += ((el.id % 5) - 2) * 0.9; // deterministic variety
+        }
+        return Math.min(140, Math.max(2.5, h));
+      }
+      const footprints = [];
+      for (const el of data.elements || []) {
+        if (el.type === "relation") {
+          for (const m of el.members || []) {
+            if (m.role === "outer" && m.geometry && m.geometry.length >= 4) {
+              footprints.push({ el, geometry: m.geometry });
+            }
+          }
+        } else if (el.geometry && el.geometry.length >= 4) {
+          footprints.push({ el, geometry: el.geometry });
+        }
+      }
+      for (const { el, geometry } of footprints) {
+        const pts = geometry.map((p) => toMeters(p.lat, p.lon, ref));
+        const height = heightFor(el, pts);
         const shape = new THREE.Shape();
-        el.geometry.forEach((p, i) => {
-          const [x, z] = toMeters(p.lat, p.lon, ref);
+        pts.forEach(([x, z], i) => {
           if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z);
         });
         let geo;
