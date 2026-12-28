@@ -1177,6 +1177,49 @@
       map.removeLayer(allStopsLayer);
     }
   });
+  // "Sono alla fermata": GPS watch, nearest stop within 80 m opens its
+  // timetable automatically; keeps following if you walk to another stop.
+  let atStopWatch = null, atStopId = null;
+  $("#atStopBtn").addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    if (atStopWatch !== null) {
+      navigator.geolocation.clearWatch(atStopWatch);
+      atStopWatch = null; atStopId = null;
+      btn.setAttribute("aria-pressed", "false");
+      btn.textContent = t("atStopBtn");
+      banner("");
+      return;
+    }
+    if (!navigator.geolocation) { banner(t("atStopDenied")); return; }
+    btn.setAttribute("aria-pressed", "true");
+    btn.textContent = t("atStopOn");
+    banner(t("atStopSearching"));
+    atStopWatch = navigator.geolocation.watchPosition((pos) => {
+      const { latitude: lat, longitude: lon } = pos.coords;
+      let best = null;
+      for (const stop of state.network.stops) {
+        const d = Math.hypot((stop.lat - lat) * 111320,
+          (stop.lon - lon) * 111320 * Math.cos(lat * Math.PI / 180));
+        if (!best || d < best.d) best = { stop, d };
+      }
+      if (best && best.d <= 80) {
+        if (best.stop.id !== atStopId) {
+          atStopId = best.stop.id;
+          showStop(best.stop.id, { pan: true });
+          banner(t("atStopFound", { name: `${best.stop.code} ${best.stop.name}`, dist: Math.round(best.d) }));
+        }
+      } else {
+        atStopId = null;
+        banner(t("atStopNone"));
+      }
+    }, () => {
+      banner(t("atStopDenied"));
+      if (atStopWatch !== null) navigator.geolocation.clearWatch(atStopWatch);
+      atStopWatch = null;
+      btn.setAttribute("aria-pressed", "false");
+      btn.textContent = t("atStopBtn");
+    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+  });
   $("#locateBtn").addEventListener("click", () => {
     map.locate({ setView: true, maxZoom: 16 });
   });
