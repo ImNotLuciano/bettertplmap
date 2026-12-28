@@ -369,10 +369,9 @@
     const fresh = [...state.vehicles.values()]
       .filter((v) => !v.timestamp || now - v.timestamp <= (CFG.STALE_AFTER_S || 120)).length;
     $("#liveCount").textContent = state.vehicles.size ? String(fresh) : "—";
-    const sources = state.matoStatus === "live" ? "MaTO + GTT"
-      : state.matoStatus === "down" ? "solo GTT (MaTO giù)" : "GTT";
-    $("#liveUpdated").textContent = state.feedTimestamp || state.matoStatus === "live"
-      ? `live · ${sources}${state.feedTimestamp ? ` · ${fmtClock(state.feedTimestamp)}` : ""}`
+    $("#liveUpdated").textContent = state.feedTimestamp
+      ? fmtClock(state.feedTimestamp)
+      : state.matoStatus === "live" ? fmtClock(Date.now() / 1000)
       : "in attesa del feed…";
   }
   async function refreshAlerts() {
