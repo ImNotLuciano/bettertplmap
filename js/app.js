@@ -25,6 +25,7 @@
     updatesByLabel: new Map(),    // vehicle label -> trip update
     alerts: [],
     selectedRoutes: new Set(),
+    showAllVehicles: false,
     routeData: new Map(),         // routeId -> Promise<route file>
     markers: new Map(),           // label -> Leaflet marker
     followLabel: null,
@@ -567,8 +568,10 @@
     });
   }
   function visibleVehicles() {
+    // All vehicles only when the toggle is ON; selected lines always show.
     return [...state.vehicles.values()].filter((v) =>
-      !state.selectedRoutes.size || state.selectedRoutes.has(v.routeId));
+      state.showAllVehicles || state.selectedRoutes.has(v.routeId) ||
+      v.label === state.followLabel);
   }
   function renderVehicleMarkers() {
     const visible = new Set();
@@ -1110,6 +1113,12 @@
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
     e.currentTarget.setAttribute("aria-pressed", String(on));
     if (on) railLayer.addTo(map); else map.removeLayer(railLayer);
+  });
+  $("#vehiclesToggle").addEventListener("click", (e) => {
+    state.showAllVehicles = !state.showAllVehicles;
+    e.currentTarget.setAttribute("aria-pressed", String(state.showAllVehicles));
+    $("#vehiclesToggleState").textContent = state.showAllVehicles ? "On" : "Off";
+    renderVehicleMarkers();
   });
   $("#stopsToggle").addEventListener("click", (e) => {
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
