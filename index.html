@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BetterTPLmap — Turin edition</title>
+<meta name="description" content="Mappa in tempo reale di bus, tram e metro a Torino. Progetto indipendente, dati aperti GTT.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="map" aria-label="Mappa di Torino con i mezzi in tempo reale"></div>
+
+<header class="brand card">
+  <img src="assets/logo.svg" alt="" width="42" height="42">
+  <div class="brand-text">
+    <h1>BetterTPLmap</h1>
+    <p>Turin edition · mezzi in tempo reale</p>
+  </div>
+  <div class="live-box" title="Mezzi con posizione aggiornata dal feed ufficiale GTT">
+    <span id="liveDot" class="live-dot is-waiting"></span>
+    <strong id="liveCount">—</strong>
+    <small id="liveUpdated">connessione…</small>
+  </div>
+</header>
+
+<section id="panel" class="panel card" aria-label="Pannello di ricerca">
+  <button id="panelHandle" class="panel-handle" aria-label="Espandi o riduci il pannello"></button>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="lines" class="is-active">Linee</button>
+    <button role="tab" data-tab="stops">Fermate</button>
+    <button role="tab" data-tab="vehicles">Vetture</button>
+    <button role="tab" data-tab="trip">Percorso</button>
+    <button role="tab" data-tab="alerts">Avvisi <span id="alertsBadge" class="badge" hidden></span></button>
+  </nav>
+
+  <div class="tab-page is-active" data-page="lines">
+    <div class="search-row">
+      <input id="lineSearch" type="search" placeholder="Cerca linea o destinazione…" autocomplete="off">
+      <button id="clearLines" class="icon-btn" title="Mostra di nuovo tutti i mezzi">✕</button>
+    </div>
+    <div class="chips" id="lineFilters">
+      <button data-filter="all" class="is-active">Tutte</button>
+      <button data-filter="tram">Tram</button>
+      <button data-filter="bus">Bus</button>
+      <button data-filter="metro">Metro</button>
+      <button data-filter="extra">Extraurbane</button>
+    </div>
+    <p class="hint" id="linesHint">Tocca una o più linee per seguirle sulla mappa. Senza selezione vedi tutti i mezzi.</p>
+    <div id="selectedLines" class="selected-lines"></div>
+    <ul id="lineList" class="result-list"></ul>
+  </div>
+
+  <div class="tab-page" data-page="stops">
+    <div class="search-row">
+      <input id="stopSearch" type="search" placeholder="Numero palina o nome fermata…" autocomplete="off">
+      <button id="nearbyStops" class="icon-btn" title="Fermate vicino al centro della mappa">◎</button>
+    </div>
+    <p class="hint">Previsioni in tempo reale quando il feed le fornisce, altrimenti orari programmati di oggi.</p>
+    <div id="stopDetail"></div>
+    <ul id="stopList" class="result-list"></ul>
+  </div>
+
+  <div class="tab-page" data-page="vehicles">
+    <div class="search-row">
+      <input id="vehicleSearch" type="search" placeholder="Matricola o intervallo, es. 8001 oppure 5000-5053" autocomplete="off">
+    </div>
+    <p class="hint">Solo vetture con posizione nel feed in questo momento.</p>
+    <ul id="vehicleList" class="result-list"></ul>
+  </div>
+
+  <div class="tab-page" data-page="trip">
+    <label class="field"><span>Partenza</span>
+      <input id="tripFrom" type="search" list="stopOptions" placeholder="Fermata di partenza…" autocomplete="off">
+    </label>
+    <button id="swapTrip" class="swap-btn" title="Inverti partenza e arrivo">⇅ Inverti</button>
+    <label class="field"><span>Arrivo</span>
+      <input id="tripTo" type="search" list="stopOptions" placeholder="Fermata di arrivo…" autocomplete="off">
+    </label>
+    <datalist id="stopOptions"></datalist>
+    <button id="findTrip" class="primary-btn">Cerca collegamenti diretti</button>
+    <p class="hint">Prima versione: solo linee dirette senza cambi, con le prossime partenze di oggi.</p>
+    <div id="tripResults"></div>
+  </div>
+
+  <div class="tab-page" data-page="alerts">
+    <div class="search-row">
+      <input id="alertSearch" type="search" placeholder="Cerca negli avvisi GTT…" autocomplete="off">
+    </div>
+    <p class="hint" id="alertsHint">Avvisi dal feed ufficiale GTT.</p>
+    <ul id="alertList" class="result-list alerts"></ul>
+  </div>
+</section>
+
+<div class="map-tools card">
+  <label class="tool-select">
+    <span>Sfondo</span>
+    <select id="basemap">
+      <option value="osm">Stradale</option>
+      <option value="light">Chiaro</option>
+      <option value="dark">Scuro</option>
+      <option value="satellite">Satellite</option>
+    </select>
+  </label>
+  <button id="railToggle" class="tool-btn" aria-pressed="false" title="Mostra i binari (OpenRailwayMap)">Binari</button>
+  <button id="stopsToggle" class="tool-btn" aria-pressed="false" title="Mostra tutte le fermate">Fermate</button>
+  <button id="locateBtn" class="tool-btn" title="Vai alla mia posizione">◎ Posizione</button>
+  <button id="aboutBtn" class="tool-btn" title="Informazioni, fonti e licenze">Info</button>
+</div>
+
+<div id="banner" class="banner" hidden></div>
+
+<dialog id="aboutDialog">
+  <button class="dialog-close" data-close aria-label="Chiudi">✕</button>
+  <h2>BetterTPLmap — Turin edition</h2>
+  <p>Progetto indipendente e non ufficiale per seguire bus, tram e metro a Torino.
+     Non è affiliato a GTT e non usa codice, grafica o server di altre mappe dei mezzi torinesi:
+     interfaccia e programma sono originali.</p>
+  <h3>Fonti dati</h3>
+  <ul>
+    <li><strong>Data source: GTT S.p.A. – Gruppo Torinese Trasporti</strong>
+        (<a href="https://www.gtt.to.it" target="_blank" rel="noopener">gtt.to.it</a>) —
+        GTFS statico e feed GTFS-Realtime ufficiali (posizioni, previsioni, avvisi).
+        Uso non commerciale, come richiesto dalla licenza GTT.</li>
+    <li><strong>MaTO — Muoversi a Torino (5T)</strong>: posizioni in tempo reale
+        via MQTT, unite al feed GTT (vince la posizione più recente).
+        Disattivabile in <code>js/config.js</code>.</li>
+    <li>Mappa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>;
+        sfondi CARTO ed Esri; binari © OpenRailwayMap.</li>
+    <li>Libreria cartografica Leaflet (licenza BSD, inclusa nel pacchetto).</li>
+  </ul>
+  <h3>Precisione</h3>
+  <p>Le posizioni arrivano dal feed ufficiale e possono essere in ritardo, imprecise o mancare
+     per alcuni mezzi. Per viaggiare fai sempre riferimento ai canali ufficiali GTT.</p>
+  <p class="muted" id="dataMeta"></p>
+</dialog>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="js/config.js"></script>
+<script src="js/protobuf.js"></script>
+<script src="js/mato.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

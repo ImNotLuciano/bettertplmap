@@ -1,0 +1,71 @@
+# BetterTPLmap — Turin edition
+
+An independent, unofficial live map of buses, trams and metro in Turin,
+built from scratch on official open data. Search lines, stops and vehicle
+numbers, watch vehicles move, check real-time departures and GTT alerts,
+and find direct trips between two stops.
+
+**Data source: GTT S.p.A. – Gruppo Torinese Trasporti**
+([gtt.to.it](https://www.gtt.to.it)) — official GTFS static feed and
+GTFS-Realtime feeds (vehicle positions, trip updates, alerts), used
+non-commercially with attribution as their licence requires. Live
+positions are merged with the **MaTO (Muoversi a Torino / 5T)** MQTT feed
+(freshest position wins, source shown per vehicle; disable with
+`MATO_ENABLED: false` in `js/config.js`). Map data
+© OpenStreetMap contributors; basemaps CARTO / Esri; rail overlay
+© OpenRailwayMap; mapping library Leaflet (BSD, included).
+
+This project is not affiliated with GTT. It contains no code, graphics,
+text or data taken from any other Turin transit map — see
+`CLEAN_ROOM.md` for how it was built and what each part comes from.
+
+## Run it locally
+
+Needs Python 3, no packages to install.
+
+- Windows: double-click `AVVIA.bat`
+- macOS/Linux: `./start.sh`
+- Manual: `python3 server.py --open`
+
+Then open <http://localhost:8080/>. On startup the server rebuilds the
+static data if it is not from today (it downloads the official GTT GTFS
+feed, ~24 MB, and processes it in ~15 s). The realtime feeds are proxied
+under `/api/rt/...` because they send no CORS headers.
+
+## Publish it
+
+1. Put this folder on GitHub Pages (or any static host).
+2. Deploy `cloudflare-worker.js` as a Cloudflare Worker — it proxies the
+   three official realtime feeds with CORS and a 10 s edge cache.
+3. Set `API_BASE` in `js/config.js` to the Worker URL.
+4. Keep the static data fresh: `.github/workflows/build-data.yml`
+   rebuilds `data/` every morning from the official GTFS feed and commits
+   it if it changed. (Or run `python3 tools/build_data.py` yourself.)
+
+Keep it non-commercial and keep the GTT attribution — that is the data
+licence, not a suggestion.
+
+## How it works
+
+| Part | Where |
+|---|---|
+| Page, layout, panels | `index.html`, `css/app.css` |
+| App logic (map, search, departures, trip finder) | `js/app.js` |
+| GTFS-Realtime protobuf decoder (hand-written) | `js/protobuf.js` |
+| MaTO MQTT client (hand-written, minimal MQTT 3.1.1) | `js/mato.js` |
+| Static data builder (official GTFS → compact JSON) | `tools/build_data.py` |
+| Generated data | `data/network.json`, `data/routes/<route>.json` (today's trips, loaded on demand) |
+| Local server + feed proxy | `server.py` |
+| Published feed proxy | `cloudflare-worker.js` |
+
+Features in this first version: all live vehicles on the map (dots when
+zoomed out, line pills when zoomed in), multi-line selection with route
+shapes and stops, stop search with real-time/scheduled departures,
+vehicle search by number or range with follow mode, vehicle popups with
+destination, next stop, delay estimate and fleet category, direct-trip
+finder, GTT alerts, four basemaps plus a rail overlay, mobile bottom
+sheet, shareable URLs (`?line=4,18&stop=3360&vehicle=8001`).
+
+Known limits: no trips with changes yet, no vehicle history (that needs
+a database collecting positions over time), extra-urban lines are
+included but the focus is the city network.
