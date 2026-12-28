@@ -211,34 +211,50 @@
 
     // --- 3D buildings with heights, Google-Maps-3D style ---
     // Footprints + height/levels from OpenStreetMap via Overpass, extruded.
-    let buildings = null, buildingsKey = "";
+    let buildings = null, buildingsKey = "", buildingsGen = 0;
+    const buildingsCache = new Map(); // area grid -> OSM elements
     async function buildBuildings() {
-      const key = `${ref.lat.toFixed(3)},${ref.lon.toFixed(3)}`;
-      if (key === buildingsKey) return;
-      buildingsKey = key;
-      const dLat = 0.0032, dLon = 0.0045;
-      const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
-      const query = `[out:json][timeout:25];way["building"](${bbox});out geom 800;`;
-      let data = null;
-      for (const host of ["overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee"]) {
-        try {
-          const res = await fetch(`https://${host}/api/interpreter`, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: "data=" + encodeURIComponent(query),
-          });
-          if (!res.ok) throw new Error("overpass " + res.status);
-          data = await res.json();
-          break;
-        } catch (e) { /* try next mirror */ }
+      const gen = ++buildingsGen;
+      const refAtStart = { ...ref };
+      const areaKey = `${Math.round(ref.lat / 0.004)},${Math.round(ref.lon / 0.006)}`;
+      let elements = buildingsCache.get(areaKey);
+      if (!elements) {
+        const dLat = 0.0032, dLon = 0.0045;
+        const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
+        const query = `[out:json][timeout:20];way["building"](${bbox});out geom 800;`;
+        let data = null;
+        for (const host of ["overpass-api.de", "overpass.private.coffee", "overpass.kumi.systems"]) {
+          try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(() => ctrl.abort(), 9000);
+            const res = await fetch(`https://${host}/api/interpreter`, {
+              method: "POST",
+              headers: { "Content-Type": "application/x-www-form-urlencoded" },
+              body: "data=" + encodeURIComponent(query),
+              signal: ctrl.signal,
+            });
+            clearTimeout(timer);
+            if (!res.ok) throw new Error("overpass " + res.status);
+            data = await res.json();
+            break;
+          } catch (e) { /* try next mirror */ }
+        }
+        if (!data) { if (gen === buildingsGen) buildingsKey = ""; return; }
+        elements = data.elements || [];
+        buildingsCache.set(areaKey, elements);
       }
-      if (!data) { buildingsKey = ""; return; }
+      // A newer rebase superseded us while fetching: geometry must be built
+      // in the CURRENT reference coords, so restart instead of applying stale.
+      if (gen !== buildingsGen || ref.lat !== refAtStart.lat || ref.lon !== refAtStart.lon) {
+        return buildBuildings();
+      }
       if (!overlay.isConnected) return;
+      const data = { elements };
       const { mergeGeometries } = await import("../vendor/three/BufferGeometryUtils.js");
       const geos = [];
       const palette = night
         ? [0x2a3648, 0x323f55, 0x27334a, 0x38465e]
-        : [0xd8d2c4, 0xcfc8b8, 0xe2ddd2, 0xc9c2b2, 0xdcd6ca];
+        : [0xc8a488, 0xb98d6b, 0xd6bfa4, 0xa87f63, 0xcbb59b, 0xbfae94];
       for (const el of data.elements || []) {
         if (!el.geometry || el.geometry.length < 4) continue;
         const tags = el.tags || {};
@@ -275,7 +291,8 @@
         buildings.geometry.dispose(); buildings.material.dispose();
       }
       const facadeMat = new THREE.MeshLambertMaterial({
-        vertexColors: true, emissive: night ? 0x0a0f18 : 0x2e2c28,
+        vertexColors: true, emissive: night ? 0x0a0f18 : 0x1a140e,
+        side: THREE.DoubleSide, // OSM winding flips after (x,-z): faces point inward
       });
       // Procedural facades: window grid drawn in the shader on vertical
       // faces (real photo facades would need Google 3D Tiles + API key).
@@ -293,10 +310,10 @@
               float fx = fract(u / 2.9);
               float win = step(0.22, fx) * step(fx, 0.78) * step(0.32, fy) * step(fy, 0.86);
               float ground = step(vPos.y, 3.4);
-              vec3 winColor = ${"${night ? 'vec3(0.95, 0.75, 0.35)' : 'vec3(0.16, 0.22, 0.30)'}"};
+              vec3 winColor = ${night ? "vec3(0.95, 0.75, 0.35)" : "vec3(0.16, 0.22, 0.30)"};
               float lit = step(0.45, fract(sin(dot(floor(vec2(u / 2.9, vPos.y / floorH)), vec2(12.9898, 78.233))) * 43758.5453));
               float fade = smoothstep(300.0, 130.0, length(vViewPosition));
-              diffuseColor.rgb = mix(diffuseColor.rgb, winColor, fade * win * mix(1.0, lit, ${"${night ? '1.0' : '0.0'}"}) * 0.92);
+              diffuseColor.rgb = mix(diffuseColor.rgb, winColor, fade * win * mix(1.0, lit, ${night ? "1.0" : "0.0"}) * 0.92);
               diffuseColor.rgb *= 1.0 - ground * 0.18;
             } else {
               diffuseColor.rgb *= 0.8; // roofs a bit darker
