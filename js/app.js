@@ -230,14 +230,18 @@
   // ---------- realtime ----------
   // Two live sources, merged by vehicle number; the fresher position wins
   // and each vehicle keeps its source label for the popup.
+  // Vehicles without a GPS fix report lat/lon 0,0 (Gulf of Guinea).
+  // Only positions plausibly in the Turin service area count.
+  const validPos = (v) => v.lat > 44.4 && v.lat < 45.9 && v.lon > 6.4 && v.lon < 8.8;
   function mergeVehicles() {
     const now = Date.now() / 1000;
     for (const [label, v] of state.matoVehicles) {
       if (now - v.timestamp > 120) state.matoVehicles.delete(label);
     }
     const merged = new Map();
-    for (const v of state.gtfsVehicles.values()) merged.set(v.label, v);
+    for (const v of state.gtfsVehicles.values()) if (validPos(v)) merged.set(v.label, v);
     for (const v of state.matoVehicles.values()) {
+      if (!validPos(v)) continue;
       const other = merged.get(v.label);
       if (!other || (v.timestamp || 0) >= (other.timestamp || 0)) merged.set(v.label, v);
     }
@@ -380,6 +384,10 @@
     if (!window.VehiclePhotos) return null;
     const route = routeOf(v.routeId);
     const fleet = state.network && state.network.fleet[v.label];
+    // Subcontractor fleets (Giachino, Bus Company, ...) and test rigs are
+    // not in tplitalia's GTT galleries: no photo rather than a wrong one.
+    if (fleet && (/^(benese|bus company|cavourese|giachino|miccolis)\b/i.test(fleet.name) ||
+        /banco prova/i.test(fleet.name))) return null;
     const len = fleet ? parseFloat(fleet.length) : NaN;
     let kind = "bus";
     if (fleet && /tram|t\.p\./i.test(fleet.name)) kind = "tram";
