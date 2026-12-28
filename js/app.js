@@ -524,7 +524,7 @@
         <button class="f3d-open" data-follow3d="${esc(label)}">🎥 Segui in 3D</button>
       </div>
     </div>`;
-    if (marker) marker.bindPopup(base).openPopup();
+    if (marker) marker.bindPopup(base, { autoPan: false }).openPopup(); // free roam: no magnet
     const { trip, nextStop, delayMin } = await vehicleDetails(v);
     const extra = document.querySelector(".leaflet-popup .popup-extra");
     if (!extra) return;
@@ -980,18 +980,46 @@
   about.addEventListener("click", (e) => {
     if (e.target.closest("[data-close]") || e.target === about) about.close();
   });
-  $("#panelHandle").addEventListener("click", () => {
+  // Bottom sheet: drag the handle to resize, tap to cycle sizes.
+  (() => {
     const panel = $("#panel");
-    if (panel.classList.contains("is-collapsed")) {
-      panel.classList.remove("is-collapsed");
-    } else if (panel.classList.contains("is-expanded")) {
-      panel.classList.remove("is-expanded");
-      panel.classList.add("is-collapsed");
-    } else {
-      panel.classList.add("is-expanded");
-    }
-    setTimeout(() => map.invalidateSize(), 280);
-  });
+    const handle = $("#panelHandle");
+    let drag = null;
+    handle.addEventListener("pointerdown", (e) => {
+      drag = { y: e.clientY, h: panel.getBoundingClientRect().height, moved: false };
+      handle.setPointerCapture(e.pointerId);
+      panel.style.transition = "none";
+    });
+    handle.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dy = drag.y - e.clientY;
+      if (Math.abs(dy) > 4) drag.moved = true;
+      const h = Math.min(innerHeight * 0.85, Math.max(64, drag.h + dy));
+      panel.style.height = h + "px";
+    });
+    const endDrag = () => {
+      if (!drag) return;
+      const wasDrag = drag.moved;
+      const h = panel.getBoundingClientRect().height;
+      drag = null;
+      panel.style.transition = "";
+      panel.style.height = "";
+      panel.classList.remove("is-collapsed", "is-expanded");
+      if (!wasDrag) {
+        // tap: cycle collapsed -> normal -> expanded -> collapsed
+        if (h < innerHeight * 0.25) { /* to normal */ }
+        else if (h < innerHeight * 0.6) panel.classList.add("is-expanded");
+        else panel.classList.add("is-collapsed");
+      } else if (h < innerHeight * 0.22) {
+        panel.classList.add("is-collapsed");
+      } else if (h > innerHeight * 0.58) {
+        panel.classList.add("is-expanded");
+      }
+      setTimeout(() => map.invalidateSize(), 280);
+    };
+    handle.addEventListener("pointerup", endDrag);
+    handle.addEventListener("pointercancel", endDrag);
+  })();
 
   // ---------- boot ----------
   (async function boot() {
