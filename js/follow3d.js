@@ -100,10 +100,14 @@
       </div>
       <button class="f3d-close" aria-label="${window.I18N.t("closeAria")}">✕</button>
       <div class="f3d-bar">
+        ${ctx.metroTunnel ? `
+        <button data-cam="chase">${window.I18N.t("camChase")}</button>
+        <button data-cam="cab">${window.I18N.t("camFirstPerson")}</button>
+        <span class="f3d-hint">${window.I18N.t("f3dHintTunnel")}</span>` : `
         <button data-cam="chase">${window.I18N.t("camChase")}</button>
         <button data-cam="side">${window.I18N.t("camSide")}</button>
         <button data-cam="top">${window.I18N.t("camTop")}</button>
-        <span class="f3d-hint">${window.I18N.t("f3dHint")}</span>
+        <span class="f3d-hint">${window.I18N.t("f3dHint")}</span>`}
       </div>
       <div class="f3d-stop-popup" hidden></div>
       <div class="f3d-loading">${window.I18N.t("f3dLoading")}</div>`;
@@ -257,7 +261,7 @@
       const profile = [];
       for (let i = 0; i <= 14; i++) {
         const a = Math.PI - (i / 14) * Math.PI; // left wall -> crown -> right wall
-        profile.push([-1.8 + Math.cos(a) * 5.6, Math.max(0, Math.sin(a)) * 5.4]);
+        profile.push([-1.8 + Math.cos(a) * 8.0, Math.max(0, Math.sin(a)) * 7.4]);
       }
       const samples = [];
       for (let s = s0; s <= s1; s += 10) samples.push(s);
@@ -290,7 +294,7 @@
       tubeGeo.computeVertexNormals();
       tunnelGroup.add(new THREE.Mesh(tubeGeo, M.wall));
       // Floor + twin VAL guideways (concrete bed, central rail, side bars).
-      tunnelGroup.add(ribbon(s0, s1, -1.8, 11.4, -0.05, M.floor));
+      tunnelGroup.add(ribbon(s0, s1, -1.8, 16.4, -0.05, M.floor));
       for (const off of [0, -3.6]) {
         tunnelGroup.add(ribbon(s0, s1, off, 2.3, 0.06, M.bed));
         tunnelGroup.add(ribbon(s0, s1, off, 0.5, 0.16, M.rail));
@@ -299,11 +303,11 @@
       }
       // Wall lights both sides + cable tray line.
       for (let s = Math.ceil(s0 / 12) * 12; s < s1; s += 12) {
-        tunnelGroup.add(orientedBox(s, 3.55, 3.4, 1.6, 0.18, 0.3, M.light));
-        tunnelGroup.add(orientedBox(s + 6, -7.15, 3.4, 1.6, 0.18, 0.3, M.light));
+        tunnelGroup.add(orientedBox(s, 5.0, 3.6, 1.6, 0.18, 0.3, M.light));
+        tunnelGroup.add(orientedBox(s + 6, -8.6, 3.6, 1.6, 0.18, 0.3, M.light));
       }
-      tunnelGroup.add(ribbon(s0, s1, 3.7, 0.35, 2.2, M.rail));
-      tunnelGroup.add(ribbon(s0, s1, -7.3, 0.35, 2.2, M.rail));
+      tunnelGroup.add(ribbon(s0, s1, 5.5, 0.35, 2.2, M.rail));
+      tunnelGroup.add(ribbon(s0, s1, -9.1, 0.35, 2.2, M.rail));
       // Stations near the window: platform + screen doors + sign, both tracks.
       const savedSnapIdx = snapIdx;
       for (const st of ctx.stops || []) {
@@ -312,9 +316,9 @@
         const ss = proj.s;
         for (const side of [1, -1]) {
           const doorOff = side > 0 ? 1.65 : -5.25;   // platform edge line
-          const platOff = side > 0 ? 2.75 : -6.35;   // platform slab centre
+          const platOff = side > 0 ? 3.6 : -7.15;   // platform slab centre
           for (let ds = -26; ds < 26; ds += 13) {
-            tunnelGroup.add(orientedBox(ss + ds + 6.5, platOff, 0.55, 13, 1.1, 2.1, M.platform));
+            tunnelGroup.add(orientedBox(ss + ds + 6.5, platOff, 0.55, 13, 1.1, 3.8, M.platform));
             tunnelGroup.add(orientedBox(ss + ds + 6.5, doorOff, 2.25, 13, 2.3, 0.08, M.glass));
             tunnelGroup.add(orientedBox(ss + ds + 6.5, doorOff, 3.48, 13, 0.16, 0.14, M.frame));
           }
@@ -325,22 +329,33 @@
             tunnelGroup.add(orientedBox(ss + ds, doorOff, 1.35, 0.5, 0.5, 0.2, M.yellow));
           }
           // brighter station lighting strip
-          tunnelGroup.add(orientedBox(ss, platOff, 4.6, 52, 0.15, 0.8, M.light));
-          // station name sign facing the track
-          const cv = document.createElement("canvas"); cv.width = 1024; cv.height = 128;
+          tunnelGroup.add(orientedBox(ss, platOff, 5.6, 52, 0.15, 0.8, M.light));
+          // station name signs facing the track, text fitted to canvas
+          const cv = document.createElement("canvas"); cv.width = 2048; cv.height = 160;
           const g = cv.getContext("2d");
-          g.fillStyle = "#101418"; g.fillRect(0, 0, 1024, 128);
-          g.fillStyle = "#ff0000"; g.fillRect(0, 0, 150, 128);
-          g.fillStyle = "#fff"; g.font = "800 72px system-ui, sans-serif";
-          g.textAlign = "center"; g.textBaseline = "middle";
-          g.fillText("M1", 75, 68);
+          g.fillStyle = "#101418"; g.fillRect(0, 0, 2048, 160);
+          g.fillStyle = "#ff0000"; g.fillRect(0, 0, 260, 160);
+          g.fillStyle = "#fff"; g.textBaseline = "middle";
+          g.font = "800 96px system-ui, sans-serif";
+          g.textAlign = "center";
+          g.fillText("M1", 130, 84);
+          const signName = (st.name || "").replace(/^Metro\s+/i, "");
+          let fontPx = 96;
           g.textAlign = "left";
-          g.fillText((st.name || "").replace(/^Metro\s+/i, ""), 185, 68);
+          while (fontPx > 28) {
+            g.font = `800 ${fontPx}px system-ui, sans-serif`;
+            if (g.measureText(signName).width <= 2048 - 330) break;
+            fontPx -= 4;
+          }
+          g.fillText(signName, 300, 84);
           const tex = new THREE.CanvasTexture(cv);
           tex.colorSpace = THREE.SRGBColorSpace;
-          const sign = orientedBox(ss, doorOff + (side > 0 ? 0.35 : -0.35), 3.95, 14, 1.15, 0.1,
-            new THREE.MeshBasicMaterial({ map: tex }));
-          tunnelGroup.add(sign);
+          tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+          for (const ds of [-13, 13]) {
+            const sign = orientedBox(ss + ds, doorOff + (side > 0 ? 0.35 : -0.35), 4.35, 13, 1.02, 0.1,
+              new THREE.MeshBasicMaterial({ map: tex }));
+            tunnelGroup.add(sign);
+          }
         }
       }
       snapIdx = savedSnapIdx;
@@ -461,7 +476,8 @@
       new THREE.OctahedronGeometry(1.15),
       new THREE.MeshLambertMaterial({ color: 0x37e05a, emissive: 0x1d9e3d }));
     plumbob.scale.y = 1.7;
-    plumbob.position.y = tunnel ? 4.7 : 7.2;
+    if (tunnel) plumbob.scale.multiplyScalar(0.45);
+    plumbob.position.y = tunnel ? 4.35 : 7.2;
     if (tunnel) {
       const head = new THREE.SpotLight(0xfff2d8, 260, 90, 0.5, 0.55, 1.6);
       head.position.set(0, 2.6, -8);
@@ -472,7 +488,7 @@
       vehicleGroup.add(glow);
     }
     vehicleGroup.add(plumbob);
-    let model = null;
+    let model = null, modelFront = 13; // metres ahead of centre (cab camera)
     try {
       const key = modelFor(ctx.label, ctx.fleetName, ctx.lengthM, ctx.routeType);
       const glb = await loadModelGlb(key);
@@ -483,13 +499,15 @@
       // (north) when group rotation is 0; heading then rotates around Y.
       model.rotation.y = Math.PI / 2;
       vehicleGroup.add(model);
+      const bbox = new THREE.Box3().setFromObject(model);
+      if (Number.isFinite(bbox.min.z)) modelFront = Math.max(4, -bbox.min.z);
       $(".f3d-loading").remove();
     } catch (err) {
       $(".f3d-loading").textContent = window.I18N.t("f3dModelError", { msg: err.message });
     }
 
     // --- camera orbit (360) ---
-    const cam = { az: null, pol: tunnel ? 1.48 : 1.08, dist: tunnel ? 30 : 42 }; // az set behind vehicle on first frame
+    const cam = { az: null, pol: tunnel ? 1.44 : 1.08, dist: tunnel ? 24 : 42, mode: "chase", azOff: 0, yawOff: 0, pitchOff: 0 }; // az set behind vehicle on first frame
     const pointers = new Map();
     let lastPinch = 0;
     canvas.addEventListener("pointerdown", (e) => {
@@ -501,12 +519,24 @@
       const [px, py] = pointers.get(e.pointerId);
       pointers.set(e.pointerId, [e.clientX, e.clientY]);
       if (pointers.size === 1) {
-        cam.az -= (e.clientX - px) * 0.006;
-        cam.pol = Math.min(1.52, Math.max(tunnel ? 0.55 : 0.08, cam.pol - (e.clientY - py) * 0.006));
+        if (tunnel && cam.mode === "cab") {
+          // First person: look around from the cab, camera stays put.
+          cam.yawOff = Math.max(-0.7, Math.min(0.7, cam.yawOff - (e.clientX - px) * 0.004));
+          cam.pitchOff = Math.max(-0.35, Math.min(0.35, cam.pitchOff - (e.clientY - py) * 0.004));
+        } else if (tunnel) {
+          // Chase only: small look-around allowance behind the train.
+          cam.azOff = Math.max(-0.35, Math.min(0.35, cam.azOff - (e.clientX - px) * 0.004));
+          cam.pol = Math.min(1.52, Math.max(1.15, cam.pol - (e.clientY - py) * 0.006));
+        } else {
+          cam.az -= (e.clientX - px) * 0.006;
+          cam.pol = Math.min(1.52, Math.max(0.08, cam.pol - (e.clientY - py) * 0.006));
+        }
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (lastPinch) cam.dist = Math.min(tunnel ? 55 : 220, Math.max(10, cam.dist * lastPinch / d));
+        if (lastPinch && !(tunnel && cam.mode === "cab")) {
+          cam.dist = Math.min(tunnel ? 36 : 220, Math.max(tunnel ? 12 : 10, cam.dist * lastPinch / d));
+        }
         lastPinch = d;
       }
     });
@@ -546,12 +576,17 @@
     canvas.addEventListener("pointercancel", endPointer);
     canvas.addEventListener("wheel", (e) => {
       e.preventDefault();
-      cam.dist = Math.min(tunnel ? 55 : 220, Math.max(10, cam.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
+      if (tunnel && cam.mode === "cab") return; // zoom only in chase
+      cam.dist = Math.min(tunnel ? 36 : 220, Math.max(tunnel ? 12 : 10, cam.dist * (e.deltaY > 0 ? 1.12 : 0.89)));
     }, { passive: false });
     overlay.querySelectorAll("[data-cam]").forEach((b) => b.addEventListener("click", () => {
-      if (b.dataset.cam === "chase") { cam.az = tunnel ? -headingRad : headingRad; cam.pol = tunnel ? 1.48 : 1.12; cam.dist = tunnel ? 30 : 40; }
-      if (b.dataset.cam === "side") { cam.az = headingRad + Math.PI / 2; cam.pol = 1.25; cam.dist = tunnel ? 13 : 46; }
-      if (b.dataset.cam === "top") { cam.pol = tunnel ? 0.95 : 0.12; cam.dist = tunnel ? 22 : 90; }
+      if (b.dataset.cam === "chase") {
+        cam.mode = "chase"; cam.azOff = 0;
+        cam.az = tunnel ? -headingRad : headingRad; cam.pol = tunnel ? 1.44 : 1.12; cam.dist = tunnel ? 24 : 40;
+      }
+      if (b.dataset.cam === "cab") { cam.mode = "cab"; cam.yawOff = 0; cam.pitchOff = 0; }
+      if (b.dataset.cam === "side") { cam.az = headingRad + Math.PI / 2; cam.pol = 1.25; cam.dist = 46; }
+      if (b.dataset.cam === "top") { cam.pol = 0.12; cam.dist = 90; }
     }));
 
     // --- live movement with smoothing ---
@@ -684,15 +719,30 @@
       if (disp) {
         vehicleGroup.position.set(disp.x, 0, disp.z);
         plumbob.rotation.y = now / 450;
-        plumbob.position.y = (tunnel ? 4.7 : 7.2) + Math.sin(now / 380) * 0.3;
+        plumbob.position.y = (tunnel ? 4.35 : 7.2) + Math.sin(now / 380) * (tunnel ? 0.12 : 0.3);
         vehicleGroup.rotation.y = -headingRad;
         sun.position.set(disp.x + 80, 120, disp.z - 60);
         sun.target.position.set(disp.x, 0, disp.z);
-        const cx = disp.x + cam.dist * Math.sin(cam.pol) * Math.sin(cam.az);
-        const cy = cam.dist * Math.cos(cam.pol) + 2;
-        const cz = disp.z + cam.dist * Math.sin(cam.pol) * Math.cos(cam.az);
-        camera.position.set(cx, cy, cz);
-        camera.lookAt(disp.x, 2, disp.z);
+        if (tunnel && cam.mode === "cab") {
+          plumbob.visible = false;
+          const hx = Math.sin(headingRad), hz = -Math.cos(headingRad);
+          const front = Math.max(4, modelFront - 0.6);
+          camera.position.set(disp.x + hx * front, 2.6, disp.z + hz * front);
+          const look = headingRad + cam.yawOff;
+          camera.lookAt(
+            camera.position.x + Math.sin(look) * 30,
+            2.6 + Math.tan(cam.pitchOff) * 30,
+            camera.position.z - Math.cos(look) * 30);
+        } else {
+          plumbob.visible = true;
+          const az = tunnel ? -headingRad + cam.azOff : cam.az;
+          const cx = disp.x + cam.dist * Math.sin(cam.pol) * Math.sin(az);
+          const cy = tunnel ? Math.min(6.2, cam.dist * Math.cos(cam.pol) + 2)
+            : cam.dist * Math.cos(cam.pol) + 2;
+          const cz = disp.z + cam.dist * Math.sin(cam.pol) * Math.cos(az);
+          camera.position.set(cx, cy, cz);
+          camera.lookAt(disp.x, 2, disp.z);
+        }
       }
       if (now - othersTimer > (tunnel ? 500 : 2000)) { othersTimer = now; syncOthers(); }
       if (now - hudTimer > 1000) {

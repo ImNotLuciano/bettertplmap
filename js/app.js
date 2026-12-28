@@ -191,6 +191,16 @@
     }).join("");
     $("#linesHint").textContent = state.selectedRoutes.size
       ? t("linesHintSelected") : t("linesHint");
+    // Legend: one colour per direction, with its terminus.
+    $("#dirLegend").innerHTML = [...state.selectedRoutes].map((id) => {
+      const route = routeOf(id);
+      const dirs = ["0", "1"].map((d) => {
+        const seq = (state.network.sequences || {})[`${id}|${d}`];
+        if (!seq) return "";
+        return `<span class="legend-item"><i style="background:${dirColor(route, d)}"></i>→ ${esc(seq.headsign)}</span>`;
+      }).join("");
+      return dirs ? `<div class="legend-row"><strong>${esc(route ? route.short : id)}</strong>${dirs}</div>` : "";
+    }).join("");
   }
 
   async function toggleRoute(routeId, { fit = true } = {}) {
