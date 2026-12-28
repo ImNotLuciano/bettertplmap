@@ -9,45 +9,45 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/app.css?v=20261228-1636">
+<link rel="stylesheet" href="css/app.css?v=20261228-1700">
 </head>
 <body>
-<div id="map" aria-label="Mappa di Torino con i mezzi in tempo reale"></div>
+<div id="map" data-i18n-aria="mapAria" aria-label="Mappa di Torino con i mezzi in tempo reale"></div>
 
 <header class="brand card">
   <img src="assets/logo.svg" alt="" width="42" height="42">
   <div class="brand-text">
     <h1>BetterTPLmap</h1>
-    <p>Turin edition · mezzi in tempo reale</p>
+    <p data-i18n="brandSub">Turin edition · mezzi in tempo reale</p>
   </div>
-  <div class="live-box" title="Mezzi con posizione aggiornata dal feed ufficiale GTT">
+  <div class="live-box" data-i18n-title="liveBoxTitle" title="Mezzi con posizione aggiornata dal feed ufficiale GTT">
     <span id="liveDot" class="live-dot is-waiting"></span>
     <strong id="liveCount">—</strong>
-    <small id="liveUpdated">connessione…</small>
+    <small id="liveUpdated" data-i18n="connecting">connessione…</small>
   </div>
 </header>
 
-<section id="panel" class="panel card" aria-label="Pannello di ricerca">
-  <button id="panelHandle" class="panel-handle" aria-label="Espandi o riduci il pannello"></button>
+<section id="panel" class="panel card" data-i18n-aria="panelAria" aria-label="Pannello di ricerca">
+  <button id="panelHandle" class="panel-handle" data-i18n-aria="panelHandleAria" aria-label="Espandi o riduci il pannello"></button>
   <nav class="tabs" role="tablist">
-    <button role="tab" data-tab="lines" class="is-active">Linee</button>
-    <button role="tab" data-tab="stops">Fermate</button>
-    <button role="tab" data-tab="vehicles">Vetture</button>
-    <button role="tab" data-tab="trip">Percorso</button>
-    <button role="tab" data-tab="alerts">Avvisi <span id="alertsBadge" class="badge" hidden></span></button>
+    <button role="tab" data-tab="lines" class="is-active" data-i18n="tabLines">Linee</button>
+    <button role="tab" data-tab="stops" data-i18n="tabStops">Fermate</button>
+    <button role="tab" data-tab="vehicles" data-i18n="tabVehicles">Vetture</button>
+    <button role="tab" data-tab="trip" data-i18n="tabTrip">Percorso</button>
+    <button role="tab" data-tab="alerts"><span data-i18n="tabAlerts">Avvisi</span> <span id="alertsBadge" class="badge" hidden></span></button>
   </nav>
 
   <div class="tab-page is-active" data-page="lines">
     <div class="search-row">
-      <input id="lineSearch" type="search" placeholder="Cerca linea o destinazione…" autocomplete="off">
-      <button id="clearLines" class="icon-btn" title="Mostra di nuovo tutti i mezzi">✕</button>
+      <input id="lineSearch" type="search" data-i18n-placeholder="lineSearchPh" placeholder="Cerca linea o destinazione…" autocomplete="off">
+      <button id="clearLines" class="icon-btn" data-i18n-title="clearLinesTitle" title="Mostra di nuovo tutti i mezzi">✕</button>
     </div>
     <div class="chips" id="lineFilters">
-      <button data-filter="all" class="is-active">Tutte</button>
-      <button data-filter="tram">Tram</button>
-      <button data-filter="bus">Bus</button>
-      <button data-filter="metro">Metro</button>
-      <button data-filter="extra">Extraurbane</button>
+      <button data-filter="all" class="is-active" data-i18n="filterAll">Tutte</button>
+      <button data-filter="tram" data-i18n="filterTram">Tram</button>
+      <button data-filter="bus" data-i18n="filterBus">Bus</button>
+      <button data-filter="metro" data-i18n="filterMetro">Metro</button>
+      <button data-filter="extra" data-i18n="filterExtra">Extraurbane</button>
     </div>
     <p class="hint" id="linesHint">Tocca una o più linee per seguirle sulla mappa. Senza selezione vedi tutti i mezzi.</p>
     <div id="selectedLines" class="selected-lines"></div>
@@ -56,98 +56,100 @@
 
   <div class="tab-page" data-page="stops">
     <div class="search-row">
-      <input id="stopSearch" type="search" placeholder="Numero palina o nome fermata…" autocomplete="off">
-      <button id="nearbyStops" class="icon-btn" title="Fermate vicino al centro della mappa">◎</button>
+      <input id="stopSearch" type="search" data-i18n-placeholder="stopSearchPh" placeholder="Numero palina o nome fermata…" autocomplete="off">
+      <button id="nearbyStops" class="icon-btn" data-i18n-title="nearbyStopsTitle" title="Fermate vicino al centro della mappa">◎</button>
     </div>
-    <p class="hint">Previsioni in tempo reale quando il feed le fornisce, altrimenti orari programmati di oggi.</p>
+    <p class="hint" data-i18n="stopsHint">Previsioni in tempo reale quando il feed le fornisce, altrimenti orari programmati di oggi.</p>
     <div id="stopDetail"></div>
     <ul id="stopList" class="result-list"></ul>
   </div>
 
   <div class="tab-page" data-page="vehicles">
     <div class="search-row">
-      <input id="vehicleSearch" type="search" placeholder="Matricola o intervallo, es. 8001 oppure 5000-5053" autocomplete="off">
+      <input id="vehicleSearch" type="search" data-i18n-placeholder="vehicleSearchPh" placeholder="Matricola o intervallo, es. 8001 oppure 5000-5053" autocomplete="off">
     </div>
-    <p class="hint">Solo vetture con posizione nel feed in questo momento.</p>
+    <p class="hint" data-i18n="vehiclesHint">Solo vetture con posizione nel feed in questo momento.</p>
     <ul id="vehicleList" class="result-list"></ul>
   </div>
 
   <div class="tab-page" data-page="trip">
-    <label class="field"><span>Partenza</span>
-      <input id="tripFrom" type="search" list="stopOptions" placeholder="Fermata di partenza…" autocomplete="off">
+    <label class="field"><span data-i18n="tripFrom">Partenza</span>
+      <input id="tripFrom" type="search" list="stopOptions" data-i18n-placeholder="tripFromPh" placeholder="Fermata di partenza…" autocomplete="off">
     </label>
-    <button id="swapTrip" class="swap-btn" title="Inverti partenza e arrivo">⇅ Inverti</button>
-    <label class="field"><span>Arrivo</span>
-      <input id="tripTo" type="search" list="stopOptions" placeholder="Fermata di arrivo…" autocomplete="off">
+    <button id="swapTrip" class="swap-btn" data-i18n="swapTrip" data-i18n-title="swapTripTitle" title="Inverti partenza e arrivo">⇅ Inverti</button>
+    <label class="field"><span data-i18n="tripTo">Arrivo</span>
+      <input id="tripTo" type="search" list="stopOptions" data-i18n-placeholder="tripToPh" placeholder="Fermata di arrivo…" autocomplete="off">
     </label>
     <datalist id="stopOptions"></datalist>
-    <button id="findTrip" class="primary-btn">Cerca collegamenti diretti</button>
-    <p class="hint">Prima versione: solo linee dirette senza cambi, con le prossime partenze di oggi.</p>
+    <button id="findTrip" class="primary-btn" data-i18n="findTrip">Cerca collegamenti diretti</button>
+    <p class="hint" data-i18n="tripHint">Prima versione: solo linee dirette senza cambi, con le prossime partenze di oggi.</p>
     <div id="tripResults"></div>
   </div>
 
   <div class="tab-page" data-page="alerts">
     <div class="search-row">
-      <input id="alertSearch" type="search" placeholder="Cerca negli avvisi GTT…" autocomplete="off">
+      <input id="alertSearch" type="search" data-i18n-placeholder="alertSearchPh" placeholder="Cerca negli avvisi GTT…" autocomplete="off">
     </div>
     <p class="hint" id="alertsHint">Avvisi dal feed ufficiale GTT.</p>
     <ul id="alertList" class="result-list alerts"></ul>
   </div>
 </section>
 
-<button id="toolsToggle" class="tools-toggle card" aria-label="Apri il menu strumenti" aria-expanded="false">☰</button>
+<button id="toolsToggle" class="tools-toggle card" data-i18n-aria="toolsToggleAria" aria-label="Apri il menu strumenti" aria-expanded="false">☰</button>
 <div class="map-tools card" id="mapTools">
   <label class="tool-select">
-    <span>Sfondo</span>
+    <span data-i18n="basemapLabel">Sfondo</span>
     <select id="basemap">
-      <option value="osm">Stradale</option>
-      <option value="light">Chiaro</option>
-      <option value="dark">Scuro</option>
-      <option value="satellite">Satellite</option>
+      <option value="osm" data-i18n="basemapOsm">Stradale</option>
+      <option value="light" data-i18n="basemapLight">Chiaro</option>
+      <option value="dark" data-i18n="basemapDark">Scuro</option>
+      <option value="satellite" data-i18n="basemapSatellite">Satellite</option>
     </select>
   </label>
-  <button id="railToggle" class="tool-btn" aria-pressed="false" title="Mostra i binari (OpenRailwayMap)">Binari</button>
-  <button id="stopsToggle" class="tool-btn" aria-pressed="false" title="Mostra tutte le fermate">Fermate</button>
-  <button id="locateBtn" class="tool-btn" title="Vai alla mia posizione">◎ Posizione</button>
-  <button id="aboutBtn" class="tool-btn" title="Informazioni, fonti e licenze">Info</button>
+  <button id="railToggle" class="tool-btn" aria-pressed="false" data-i18n="railToggle" data-i18n-title="railToggleTitle" title="Mostra i binari (OpenRailwayMap)">Binari</button>
+  <button id="stopsToggle" class="tool-btn" aria-pressed="false" data-i18n="stopsToggle" data-i18n-title="stopsToggleTitle" title="Mostra tutte le fermate">Fermate</button>
+  <button id="locateBtn" class="tool-btn" data-i18n="locateBtn" data-i18n-title="locateBtnTitle" title="Vai alla mia posizione">◎ Posizione</button>
+  <button id="aboutBtn" class="tool-btn" data-i18n="aboutBtn" data-i18n-title="aboutBtnTitle" title="Informazioni, fonti e licenze">Info</button>
+  <button id="langBtn" class="tool-btn lang-btn" title="Cambia lingua / Change language"><strong>IT</strong> | EN</button>
 </div>
 
 <div id="banner" class="banner" hidden></div>
 
 <dialog id="aboutDialog">
-  <button class="dialog-close" data-close aria-label="Chiudi">✕</button>
+  <button class="dialog-close" data-close data-i18n-aria="closeAria" aria-label="Chiudi">✕</button>
   <h2>BetterTPLmap — Turin edition</h2>
-  <p>Progetto indipendente e non ufficiale, nato con l'idea di migliorare
+  <p data-i18n="aboutIntro">Progetto indipendente e non ufficiale, nato con l'idea di migliorare
      il servizio di trasporto locale a Torino: seguire bus, tram e metro in
      tempo reale in modo più chiaro, veloce e divertente. Non è affiliato a GTT.</p>
-  <h3>Fonti dati</h3>
+  <h3 data-i18n="aboutSources">Fonti dati</h3>
   <ul>
     <li><strong>Data source: GTT S.p.A. – Gruppo Torinese Trasporti</strong>
         (<a href="https://www.gtt.to.it" target="_blank" rel="noopener">gtt.to.it</a>) —
-        GTFS statico e feed GTFS-Realtime ufficiali (posizioni, previsioni, avvisi).
-        Uso non commerciale, come richiesto dalla licenza GTT.</li>
-    <li><strong>MaTO — Muoversi a Torino (5T)</strong>: posizioni in tempo reale
+        <span data-i18n="aboutGtt">GTFS statico e feed GTFS-Realtime ufficiali (posizioni, previsioni, avvisi).
+        Uso non commerciale, come richiesto dalla licenza GTT.</span></li>
+    <li><strong>MaTO — Muoversi a Torino (5T)</strong>: <span data-i18n="aboutMato">posizioni in tempo reale
         via MQTT, unite al feed GTT (vince la posizione più recente).
-        Disattivabile in <code>js/config.js</code>.</li>
-    <li><strong>Foto dei veicoli</strong>: foto rappresentative della serie da
+        Disattivabile in</span> <code>js/config.js</code>.</li>
+    <li><strong data-i18n="aboutPhotosLabel">Foto dei veicoli</strong>: <span data-i18n="aboutPhotos">foto rappresentative della serie da</span>
         <a href="https://www.tplitalia.it/GTT/GTT.php" target="_blank" rel="noopener">tplitalia.it</a>,
-        caricate dal loro sito e accreditate in ogni scheda vettura.</li>
+        <span data-i18n="aboutPhotos2">caricate dal loro sito e accreditate in ogni scheda vettura.</span></li>
     <li>Mappa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>;
-        sfondi OpenStreetMap ed Esri; binari © OpenRailwayMap.</li>
-    <li>Libreria cartografica Leaflet (licenza BSD, inclusa nel pacchetto).</li>
+        <span data-i18n="aboutMap">sfondi OpenStreetMap ed Esri; binari © OpenRailwayMap.</span></li>
+    <li data-i18n="aboutLeaflet">Libreria cartografica Leaflet (licenza BSD, inclusa nel pacchetto).</li>
   </ul>
-  <h3>Precisione</h3>
-  <p>Le posizioni arrivano dal feed ufficiale e possono essere in ritardo, imprecise o mancare
+  <h3 data-i18n="aboutAccuracyTitle">Precisione</h3>
+  <p data-i18n="aboutAccuracy">Le posizioni arrivano dal feed ufficiale e possono essere in ritardo, imprecise o mancare
      per alcuni mezzi. Per viaggiare fai sempre riferimento ai canali ufficiali GTT.</p>
   <p class="muted" id="dataMeta"></p>
 </dialog>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="js/config.js?v=20261228-1636"></script>
-<script src="js/protobuf.js?v=20261228-1636"></script>
-<script src="js/mato.js?v=20261228-1636"></script>
-<script src="js/photos.js?v=20261228-1636"></script>
-<script src="js/follow3d.js?v=20261228-1636"></script>
-<script src="js/app.js?v=20261228-1636"></script>
+<script src="js/config.js?v=20261228-1700"></script>
+<script src="js/protobuf.js?v=20261228-1700"></script>
+<script src="js/mato.js?v=20261228-1700"></script>
+<script src="js/photos.js?v=20261228-1700"></script>
+<script src="js/i18n.js?v=20261228-1700"></script>
+<script src="js/follow3d.js?v=20261228-1700"></script>
+<script src="js/app.js?v=20261228-1700"></script>
 </body>
 </html>

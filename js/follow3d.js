@@ -61,7 +61,7 @@
       await new Promise((resolve, reject) => {
         const s = document.createElement("script");
         s.src = `models3d/${key}.js`;
-        s.onload = resolve; s.onerror = () => reject(new Error("modello non trovato"));
+        s.onload = resolve; s.onerror = () => reject(new Error(window.I18N.t("modelNotFound")));
         document.head.appendChild(s);
       });
     }
@@ -97,15 +97,15 @@
         <div class="f3d-sub"></div>
         <div class="f3d-speed"></div>
       </div>
-      <button class="f3d-close" aria-label="Chiudi">✕</button>
+      <button class="f3d-close" aria-label="${window.I18N.t("closeAria")}">✕</button>
       <div class="f3d-bar">
-        <button data-cam="chase">Dietro</button>
-        <button data-cam="side">Di lato</button>
-        <button data-cam="top">Dall'alto</button>
-        <span class="f3d-hint">Trascina per girare intorno · rotella/pizzico per zoom</span>
+        <button data-cam="chase">${window.I18N.t("camChase")}</button>
+        <button data-cam="side">${window.I18N.t("camSide")}</button>
+        <button data-cam="top">${window.I18N.t("camTop")}</button>
+        <span class="f3d-hint">${window.I18N.t("f3dHint")}</span>
       </div>
       <div class="f3d-stop-popup" hidden></div>
-      <div class="f3d-loading">Carico il modello 3D…</div>`;
+      <div class="f3d-loading">${window.I18N.t("f3dLoading")}</div>`;
     document.body.appendChild(overlay);
     const $ = (s) => overlay.querySelector(s);
     $(".f3d-close").addEventListener("click", close);
@@ -290,7 +290,7 @@
       vehicleGroup.add(model);
       $(".f3d-loading").remove();
     } catch (err) {
-      $(".f3d-loading").textContent = "Modello 3D non caricato: " + err.message;
+      $(".f3d-loading").textContent = window.I18N.t("f3dModelError", { msg: err.message });
     }
 
     // --- camera orbit (360) ---
@@ -334,7 +334,7 @@
       if (!hits.length) { popup.hidden = true; return; }
       const stop = hits[0].object.userData.stop;
       popup.hidden = false;
-      popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>Carico le partenze…</p>`;
+      popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>${window.I18N.t("loadingDeparturesShort")}</p>`;
       popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
       try {
         const html = await ctx.getStopHtml(stop.id);
@@ -343,7 +343,7 @@
           popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
         }
       } catch (err) {
-        popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>Partenze non disponibili.</p>`;
+        popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>${window.I18N.t("departuresUnavailable")}</p>`;
         popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
       }
     });
@@ -506,8 +506,9 @@
         $(".f3d-title").textContent = info.title;
         $(".f3d-sub").textContent = info.sub;
         $(".f3d-speed").textContent = v
-          ? `${Math.round(speedKmh)} km/h circa${info.stale ? " · dato vecchio" : ""}`
-          : "Vettura non più nel feed";
+          ? window.I18N.t("speedAbout", { n: Math.round(speedKmh) }) +
+            (info.stale ? " · " + window.I18N.t("staleData") : "")
+          : window.I18N.t("vehicleGone");
       }
       renderer.render(scene, camera);
     }
