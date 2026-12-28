@@ -259,3 +259,42 @@ dialog h3 { margin-bottom: 6px; }
   .tabs button { font-size: 12.5px; }
   .banner { bottom: calc(46dvh + 12px); }
 }
+
+/* Follow in 3D overlay */
+.follow3d { position: fixed; inset: 0; z-index: 2000; background: #0d1626; }
+.follow3d canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.follow3d canvas:active { cursor: grabbing; }
+.f3d-hud {
+  position: absolute; top: 14px; left: 14px; max-width: min(78vw, 420px);
+  background: rgba(11, 18, 32, .78); color: #fff; border-radius: 14px;
+  padding: 10px 14px; backdrop-filter: blur(8px); pointer-events: none;
+}
+.f3d-title { font-weight: 800; font-size: 17px; }
+.f3d-sub { font-size: 13px; opacity: .85; margin-top: 2px; }
+.f3d-speed { font-size: 13px; font-weight: 700; color: #ffd400; margin-top: 4px; }
+.f3d-close {
+  position: absolute; top: 14px; right: 14px; width: 42px; height: 42px;
+  border: 0; border-radius: 50%; background: rgba(11, 18, 32, .78); color: #fff;
+  font-size: 18px; cursor: pointer; backdrop-filter: blur(8px);
+}
+.f3d-bar {
+  position: absolute; left: 50%; transform: translateX(-50%); bottom: 16px;
+  display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center;
+  width: max-content; max-width: 94vw;
+}
+.f3d-bar button {
+  border: 0; border-radius: 999px; padding: 10px 18px; font-weight: 700;
+  background: rgba(11, 18, 32, .82); color: #fff; cursor: pointer; backdrop-filter: blur(8px);
+}
+.f3d-bar button:active { background: #ffd400; color: #0b1220; }
+.f3d-hint {
+  color: #fff; font-size: 12.5px; background: rgba(11, 18, 32, .55);
+  padding: 8px 12px; border-radius: 999px; backdrop-filter: blur(8px);
+}
+.f3d-loading {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  color: #fff; font-weight: 700; background: rgba(11, 18, 32, .7);
+  padding: 12px 20px; border-radius: 12px;
+}
+.popup .popup-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.popup button.f3d-open { background: #ffd400; color: #0b1220; font-weight: 800; }

@@ -508,7 +508,10 @@
       ${fleet ? `<p class="muted">${esc(fleet.name)}${fleet.length ? ` · ${esc(fleet.length)} m` : ""}${fleet.capacity ? ` · capienza ${esc(fleet.capacity)}` : ""}${fleet.ac ? " · aria condizionata" : ""}</p>` : ""}
       <p class="muted">${age !== null ? `Posizione di ${age} s fa` : "Orario posizione non indicato"}${age !== null && age > (CFG.STALE_AFTER_S || 120) ? " · <strong>dato vecchio</strong>" : ""} · fonte ${esc(v.source || "GTT")}</p>
       <div class="popup-extra"><p class="muted">Cerco destinazione e prossima fermata…</p></div>
-      <button data-follow="${esc(label)}">${state.followLabel === label ? "Smetti di seguire" : "Segui questa vettura"}</button>
+      <div class="popup-actions">
+        <button data-follow="${esc(label)}">${state.followLabel === label ? "Smetti di seguire" : "Segui questa vettura"}</button>
+        <button class="f3d-open" data-follow3d="${esc(label)}">🎥 Segui in 3D</button>
+      </div>
     </div>`;
     if (marker) marker.bindPopup(base).openPopup();
     const { trip, nextStop, delayMin } = await vehicleDetails(v);
@@ -520,6 +523,62 @@
       ${delayMin !== null ? `<p class="${delayMin >= 3 ? "delay-late" : delayMin <= -2 ? "delay-early" : "delay-ok"}">${delayMin === 0 ? "In orario" : delayMin > 0 ? `${delayMin} min di ritardo` : `${-delayMin} min in anticipo`} <span class="muted">(stima dal feed)</span></p>` : ""}`;
   }
   document.addEventListener("click", (event) => {
+    const follow3d = event.target.closest("[data-follow3d]");
+    if (follow3d && window.Follow3D) {
+      const label = follow3d.dataset.follow3d;
+      const v = state.vehicles.get(label);
+      if (!v) return;
+      const route = routeOf(v.routeId);
+      const fleet = state.network && state.network.fleet[label];
+      const shapes = (state.network.shapes || {})[v.routeId] || {};
+      const shape = shapes[String(v.directionId ?? 0)] || shapes["0"] || shapes["1"] || null;
+      const stops = [];
+      const seenStops = new Set();
+      for (const [key, seq] of Object.entries(state.network.sequences || {})) {
+        if (!key.startsWith(v.routeId + "|")) continue;
+        for (const stopId of seq.stops) {
+          if (seenStops.has(stopId)) continue;
+          seenStops.add(stopId);
+          const stop = state.stopsById.get(stopId);
+          if (stop) stops.push({ lat: stop.lat, lon: stop.lon });
+        }
+      }
+      let info = { title: `Vettura ${label}`, sub: route ? route.long : "", stale: false };
+      const refreshInfo = async () => {
+        const cur = state.vehicles.get(label);
+        const { trip, nextStop } = cur ? await vehicleDetails(cur) : {};
+        info = {
+          title: `${route ? route.short + " · " : ""}Vettura ${label}${fleet ? " · " + fleet.name : ""}`,
+          sub: [
+            trip ? `→ ${trip.h}` : "",
+            nextStop && nextStop.stop ? `prossima: ${nextStop.stop.name} ${fmtClock(nextStop.time)}` : "",
+          ].filter(Boolean).join(" · "),
+          stale: !!(cur && cur.timestamp && Date.now() / 1000 - cur.timestamp > (CFG.STALE_AFTER_S || 120)),
+        };
+      };
+      refreshInfo();
+      const infoTimer = setInterval(refreshInfo, 15000);
+      const stopTimer = setInterval(() => {
+        if (!document.querySelector(".follow3d")) { clearInterval(infoTimer); clearInterval(stopTimer); }
+      }, 2000);
+      window.Follow3D.open({
+        label,
+        vehicle: v,
+        fleetName: fleet ? fleet.name : "",
+        lengthM: fleet ? parseFloat(fleet.length) : NaN,
+        routeType: route ? route.type : null,
+        color: route ? parseInt(route.color, 16) : 0xffd400,
+        shape,
+        stops,
+        getVehicle: () => state.vehicles.get(label) || null,
+        getOthers: () => [...state.vehicles.values()].map((o) => ({
+          label: o.label, lat: o.lat, lon: o.lon, bearing: o.bearing,
+          color: (() => { const r = routeOf(o.routeId); return r ? parseInt(r.color, 16) : 0x8899aa; })(),
+        })),
+        getInfo: () => info,
+      });
+      return;
+    }
     const follow = event.target.closest("[data-follow]");
     if (follow) {
       const label = follow.dataset.follow;
