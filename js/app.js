@@ -603,8 +603,8 @@
             const delay = d.predicted ? Math.round((d.predicted - d.scheduled) / 60) : null;
             return `<div class="departure">${badge(routeOf(d.routeId))}
               <span><strong>${esc(d.headsign)}</strong>${d.vehicleLabel ? `<small>vettura ${esc(d.vehicleLabel)}</small>` : ""}</span>
-              <span class="when"><strong>${mins === 0 ? "ora" : mins + " min"}</strong>
-              <small>${fmtClock(d.when)} · ${d.predicted ? `tempo reale${delay ? ` (${delay > 0 ? "+" : ""}${delay})` : ""}` : "orario programmato"}</small></span></div>`;
+              <span class="when"><strong class="${d.predicted ? "rt-live" : ""}">${mins === 0 ? "ora" : mins + " min"}</strong>
+              <small>${fmtClock(d.when)} · ${d.predicted ? liveLabel(delay) : "orario programmato"}</small></span></div>`;
           }).join("") : "<p>Nessuna partenza nelle prossime 3 ore.</p>";
           return `<h3>${esc(stop.code)} — ${esc(stop.name)}</h3>
             <div class="sub">${esc(stop.desc || "")}${stop.wheelchair ? " · accessibile ♿" : ""}</div>
@@ -745,6 +745,12 @@
     departures.sort((a, b) => a.when - b.when);
     return departures.slice(0, limit);
   }
+  function liveLabel(delay) {
+    const what = delay === null || delay === 0 ? "in orario"
+      : delay > 0 ? `ritardo di ${delay} min`
+      : `in anticipo di ${-delay} min`;
+    return `<span class="rt-live">● tempo reale · ${what}</span>`;
+  }
   async function renderDepartures(stopId) {
     const stop = state.stopsById.get(stopId);
     const box = $("#departures");
@@ -759,10 +765,8 @@
         ${badge(routeOf(d.routeId))}
         <span><strong>${esc(d.headsign)}</strong>
         ${d.vehicleLabel ? `<small class="muted"> · vettura ${esc(d.vehicleLabel)}</small>` : ""}</span>
-        <span class="when"><strong>${mins === 0 ? "ora" : `${mins} min`}</strong>
-        <small>${fmtClock(d.when)} · ${d.predicted
-          ? `<span class="${delay >= 3 ? "delay-late" : delay <= -2 ? "delay-early" : "delay-ok"}">tempo reale${delay ? ` (${delay > 0 ? "+" : ""}${delay})` : ""}</span>`
-          : "orario programmato"}</small></span>
+        <span class="when"><strong class="${d.predicted ? "rt-live" : ""}">${mins === 0 ? "ora" : `${mins} min`}</strong>
+        <small>${fmtClock(d.when)} · ${d.predicted ? liveLabel(delay) : "orario programmato"}</small></span>
       </div>`;
     }).join("") : `<p class="hint">Nessuna partenza nelle prossime 3 ore secondo gli orari di oggi.</p>`;
   }
@@ -818,7 +822,7 @@
         <strong>${esc(o.headsign)}</strong></span>
         <span class="hint" style="display:block;margin:7px 0 0">
           ${o.stopsCount} fermate${o.minutes ? ` · circa ${o.minutes} min` : ""}
-          ${next ? `<br>Prossime partenze: ${esc(next)} <span title="● = tempo reale">● tempo reale</span>` : "<br>Nessuna partenza nelle prossime 3 ore"}
+          ${next ? `<br>Prossime partenze: ${esc(next)} <span class="rt-live">● tempo reale</span>` : "<br>Nessuna partenza nelle prossime 3 ore"}
         </span></button>`;
     }).join("") : `<p class="hint">Nessuna linea diretta tra queste due fermate. I collegamenti con cambio arrivano in una prossima versione.</p>`;
   }
