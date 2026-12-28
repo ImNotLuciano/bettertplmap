@@ -209,157 +209,6 @@
       world.add(routeGroup);
     }
 
-    // --- 3D buildings with heights, Google-Maps-3D style ---
-    // Footprints + height/levels from OpenStreetMap via Overpass, extruded.
-    let buildings = null, buildingsKey = "", buildingsGen = 0;
-    const buildingsCache = new Map(); // area grid -> OSM elements
-    async function buildBuildings() {
-      const gen = ++buildingsGen;
-      const refAtStart = { ...ref };
-      const areaKey = `${Math.round(ref.lat / 0.004)},${Math.round(ref.lon / 0.006)}`;
-      let elements = buildingsCache.get(areaKey);
-      if (!elements) {
-        const dLat = 0.0032, dLon = 0.0045;
-        const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
-        const query = `[out:json][timeout:20];(way["building"](${bbox});relation["building"](${bbox}););out geom 1000;`;
-        let data = null;
-        for (const host of ["overpass-api.de", "overpass.private.coffee", "overpass.kumi.systems"]) {
-          try {
-            const ctrl = new AbortController();
-            const timer = setTimeout(() => ctrl.abort(), 9000);
-            const res = await fetch(`https://${host}/api/interpreter`, {
-              method: "POST",
-              headers: { "Content-Type": "application/x-www-form-urlencoded" },
-              body: "data=" + encodeURIComponent(query),
-              signal: ctrl.signal,
-            });
-            clearTimeout(timer);
-            if (!res.ok) throw new Error("overpass " + res.status);
-            data = await res.json();
-            break;
-          } catch (e) { /* try next mirror */ }
-        }
-        if (!data) { if (gen === buildingsGen) buildingsKey = ""; return; }
-        elements = data.elements || [];
-        buildingsCache.set(areaKey, elements);
-      }
-      // A newer rebase superseded us while fetching: geometry must be built
-      // in the CURRENT reference coords, so restart instead of applying stale.
-      if (gen !== buildingsGen || ref.lat !== refAtStart.lat || ref.lon !== refAtStart.lon) {
-        return buildBuildings();
-      }
-      if (!overlay.isConnected) return;
-      const data = { elements };
-      const { mergeGeometries } = await import("../vendor/three/BufferGeometryUtils.js");
-      const geos = [];
-      const palette = night
-        ? [0x2a3648, 0x323f55, 0x27334a, 0x38465e]
-        : [0xc8a488, 0xb98d6b, 0xd6bfa4, 0xa87f63, 0xcbb59b, 0xbfae94];
-      // Real heights where OSM has them; otherwise estimate from building
-      // type + footprint (Turin blocks are mostly 5-6 floors, ~17 m).
-      const TYPE_H = { apartments: 17, residential: 15, house: 8, detached: 8,
-        church: 22, chapel: 12, castle: 25, university: 18, public: 17,
-        office: 18, theatre: 16, retail: 8, commercial: 10, kiosk: 3.5,
-        garage: 3, garages: 3, shed: 3, industrial: 9, warehouse: 9,
-        school: 14, hospital: 16, hotel: 18, train_station: 14, bridge: 6 };
-      function heightFor(el, pts) {
-        const tags = el.tags || {};
-        let h = parseFloat(tags.height);
-        if (!Number.isFinite(h)) {
-          const levels = parseFloat(tags["building:levels"]);
-          if (Number.isFinite(levels)) {
-            h = levels * 3.3 + (parseFloat(tags["roof:levels"]) || 0) * 2;
-          }
-        }
-        if (!Number.isFinite(h)) {
-          h = TYPE_H[tags.building];
-          if (!h) {
-            let area = 0;
-            for (let i = 0; i < pts.length - 1; i++) {
-              area += pts[i][0] * pts[i + 1][1] - pts[i + 1][0] * pts[i][1];
-            }
-            area = Math.abs(area) / 2;
-            h = area > 900 ? 18 : area > 400 ? 16 : area > 150 ? 13 : area > 60 ? 10 : 7;
-          }
-          h += ((el.id % 5) - 2) * 0.9; // deterministic variety
-        }
-        return Math.min(140, Math.max(2.5, h));
-      }
-      const footprints = [];
-      for (const el of data.elements || []) {
-        if (el.type === "relation") {
-          for (const m of el.members || []) {
-            if (m.role === "outer" && m.geometry && m.geometry.length >= 4) {
-              footprints.push({ el, geometry: m.geometry });
-            }
-          }
-        } else if (el.geometry && el.geometry.length >= 4) {
-          footprints.push({ el, geometry: el.geometry });
-        }
-      }
-      for (const { el, geometry } of footprints) {
-        const pts = geometry.map((p) => toMeters(p.lat, p.lon, ref));
-        const height = heightFor(el, pts);
-        const shape = new THREE.Shape();
-        pts.forEach(([x, z], i) => {
-          if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z);
-        });
-        let geo;
-        try {
-          geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-        } catch (e) { continue; }
-        geo.rotateX(-Math.PI / 2);
-        const color = new THREE.Color(palette[el.id % palette.length]);
-        const count = geo.attributes.position.count;
-        const colors = new Float32Array(count * 3);
-        for (let i = 0; i < count; i++) {
-          colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
-        }
-        geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-        geos.push(geo);
-      }
-      if (!geos.length) return;
-      const merged = mergeGeometries(geos, false);
-      geos.forEach((g) => g.dispose());
-      if (buildings) {
-        world.remove(buildings);
-        buildings.geometry.dispose(); buildings.material.dispose();
-      }
-      const facadeMat = new THREE.MeshLambertMaterial({
-        vertexColors: true, emissive: night ? 0x0a0f18 : 0x1a140e,
-        side: THREE.DoubleSide, // OSM winding flips after (x,-z): faces point inward
-      });
-      // Procedural facades: window grid drawn in the shader on vertical
-      // faces (real photo facades would need Google 3D Tiles + API key).
-      facadeMat.onBeforeCompile = (shader) => {
-        shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vPos; varying vec3 vNorm;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position; vNorm = normal;");
-        shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vPos; varying vec3 vNorm;")
-          .replace("#include <color_fragment>", `#include <color_fragment>
-            if (abs(vNorm.y) < 0.5) {
-              float u = abs(vNorm.x) > abs(vNorm.z) ? vPos.z : vPos.x;
-              float floorH = 3.1;
-              float fy = fract(vPos.y / floorH);
-              float fx = fract(u / 2.9);
-              float win = step(0.22, fx) * step(fx, 0.78) * step(0.32, fy) * step(fy, 0.86);
-              float ground = step(vPos.y, 3.4);
-              vec3 winColor = ${night ? "vec3(0.95, 0.75, 0.35)" : "vec3(0.16, 0.22, 0.30)"};
-              float lit = step(0.45, fract(sin(dot(floor(vec2(u / 2.9, vPos.y / floorH)), vec2(12.9898, 78.233))) * 43758.5453));
-              float fade = smoothstep(300.0, 130.0, length(vViewPosition));
-              diffuseColor.rgb = mix(diffuseColor.rgb, winColor, fade * win * mix(1.0, lit, ${night ? "1.0" : "0.0"}) * 0.92);
-              diffuseColor.rgb *= 1.0 - ground * 0.18;
-            } else {
-              diffuseColor.rgb *= 0.8; // roofs a bit darker
-            }`);
-      };
-      buildings = new THREE.Mesh(merged, facadeMat);
-      buildings.castShadow = true;
-      buildings.receiveShadow = true;
-      world.add(buildings);
-    }
-
     // --- other vehicles as simple colored boxes ---
     const others = new Map();
     const boxGeo = new THREE.BoxGeometry(11, 3, 2.5);
@@ -513,7 +362,7 @@
     // --- live movement with smoothing ---
     let disp = null, headingRad = 0, speedKmh = 0, lastPos = null, lastT = performance.now();
     let hudTimer = 0, othersTimer = 0;
-    buildGround(); buildRoute(); buildBuildings();
+    buildGround(); buildRoute();
 
     function resize() {
       const w = overlay.clientWidth, h = overlay.clientHeight;
@@ -536,7 +385,7 @@
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
           buildingsKey = ""; // geometry is in old reference coords: rebuild
-          buildGround(); buildRoute(); buildBuildings();
+          buildGround(); buildRoute();
           for (const entry of others.values()) world.remove(entry.holder);
           others.clear();
         }
