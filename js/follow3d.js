@@ -360,7 +360,7 @@
     }));
 
     // --- live movement with smoothing ---
-    let disp = null, headingRad = 0, speedKmh = 0, lastPos = null, lastT = performance.now();
+    let disp = null, headingRad = 0, speedKmh = 0, lastPos = null, lastT = performance.now(), lastFix = null;
     let hudTimer = 0, othersTimer = 0;
     buildGround(); buildRoute();
 
@@ -401,7 +401,17 @@
         disp.z += (tz - disp.z) * k;
         const dx = disp.x - lastPos.x, dz = disp.z - lastPos.z;
         const moved = Math.hypot(dx, dz);
-        if (dt > 0) speedKmh = speedKmh * 0.92 + (moved / dt * 3.6) * 0.08;
+        // Speed from real GPS fixes only (display gliding/dead reckoning
+        // would otherwise report absurd values), capped to city speeds.
+        if (v.timestamp && (!lastFix || v.timestamp > lastFix.t)) {
+          if (lastFix && v.timestamp - lastFix.t >= 1) {
+            const d = Math.hypot(v.lat - lastFix.lat, v.lon - lastFix.lon) * 111320;
+            const kmh = Math.min(90, d / (v.timestamp - lastFix.t) * 3.6);
+            speedKmh = speedKmh * 0.5 + kmh * 0.5;
+          }
+          lastFix = { lat: v.lat, lon: v.lon, t: v.timestamp };
+        }
+        if (!v.timestamp || Date.now() / 1000 - v.timestamp > 20) speedKmh *= 0.98;
         if (moved > 0.02) {
           const targetHeading = Math.atan2(dx, -dz); // 0 = north, clockwise
           let diff = targetHeading - headingRad;
