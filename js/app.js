@@ -201,6 +201,28 @@
     renderVehicleMarkers();
     syncUrl();
   }
+
+  // One colour per direction: route colour one way, hue-rotated the other.
+  function dirColor(route, direction) {
+    const hex = (route && route.color) || "2563eb";
+    if (String(direction) === "0") return `#${hex}`;
+    const n = parseInt(hex, 16);
+    let r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2;
+    let h = 0, sat = 0;
+    if (max !== min) {
+      const d = max - min;
+      sat = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      h = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      h *= 60;
+    }
+    h = (h + 150) % 360;
+    sat = Math.max(sat, 0.65);
+    const c = (1 - Math.abs(2 * l - 1)) * sat, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = l - c / 2;
+    const rgb = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x]
+      : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return `rgb(${rgb.map((v) => Math.round((v + m) * 255)).join(",")})`;
+  }
   async function drawSelectedRoutes(fit) {
     routeLayer.clearLayers();
     routeStopLayer.clearLayers();
@@ -210,25 +232,34 @@
       const shapes = state.network.shapes[routeId] || {};
       for (const [direction, points] of Object.entries(shapes)) {
         L.polyline(points, {
-          color: `#${route ? route.color : "2563eb"}`,
-          weight: direction === "0" ? 5 : 4,
-          opacity: direction === "0" ? 0.95 : 0.65,
-          dashArray: direction === "0" ? null : "7 7",
+          color: dirColor(route, direction),
+          weight: 5,
+          opacity: 0.95,
         }).addTo(routeLayer);
         bounds.push(...points);
       }
       const seen = new Set();
-      for (const seq of Object.values(state.network.sequences)
-        .filter((_, i) => Object.keys(state.network.sequences)[i].startsWith(routeId + "|"))) {
+      const termini = new Map(); // stopId -> {direction, headsign}
+      for (const [key, seq] of Object.entries(state.network.sequences)) {
+        if (!key.startsWith(routeId + "|")) continue;
+        const direction = key.split("|")[1];
+        const lastId = seq.stops[seq.stops.length - 1];
+        if (lastId) termini.set(lastId, { direction, headsign: seq.headsign });
+      }
+      for (const [key, seq] of Object.entries(state.network.sequences)) {
+        if (!key.startsWith(routeId + "|")) continue;
         for (const stopId of seq.stops) {
           if (seen.has(stopId)) continue;
           seen.add(stopId);
           const stop = state.stopsById.get(stopId);
           if (!stop) continue;
-          L.marker([stop.lat, stop.lon], {
-            icon: L.divIcon({ className: "", html: '<div class="stop-marker"></div>', iconSize: [0, 0] }),
-            keyboard: false,
-          }).on("click", () => showStop(stop.id, { pan: false })).addTo(routeStopLayer);
+          const term = termini.get(stopId);
+          const icon = term
+            ? L.divIcon({ className: "", iconSize: [0, 0],
+                html: `<div class="terminus-sign" style="background:${dirColor(route, term.direction)}">🏁 ${esc(term.headsign || stop.name)}</div>` })
+            : L.divIcon({ className: "", html: '<div class="stop-marker"></div>', iconSize: [0, 0] });
+          L.marker([stop.lat, stop.lon], { icon, keyboard: false, zIndexOffset: term ? 500 : 0 })
+            .on("click", () => showStop(stop.id, { pan: false })).addTo(routeStopLayer);
         }
       }
     }

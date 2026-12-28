@@ -411,3 +411,10 @@ dialog h3 { margin-bottom: 6px; }
 
 /* Language toggle */
 .lang-btn strong { color: var(--accent, #2563eb); }
+
+.terminus-sign {
+  transform: translate(-50%, -130%);
+  white-space: nowrap; color: #fff; font-size: 12px; font-weight: 750;
+  padding: 4px 9px; border-radius: 8px; border: 2px solid #fff;
+  box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: auto; cursor: pointer;
+}
