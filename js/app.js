@@ -960,6 +960,23 @@
   map.on("locationerror", () => banner("Posizione non disponibile: controlla i permessi del browser."));
   const about = $("#aboutDialog");
   $("#aboutBtn").addEventListener("click", () => about.showModal());
+  // Mobile side dropdown for the map tools.
+  const toolsToggle = $("#toolsToggle");
+  const mapTools = $("#mapTools");
+  if (toolsToggle && mapTools) {
+    toolsToggle.addEventListener("click", () => {
+      const open = mapTools.classList.toggle("is-open");
+      toolsToggle.setAttribute("aria-expanded", String(open));
+      toolsToggle.textContent = open ? "✕" : "☰";
+    });
+    mapTools.addEventListener("click", (e) => {
+      if (e.target.closest("button")) {
+        mapTools.classList.remove("is-open");
+        toolsToggle.textContent = "☰";
+        toolsToggle.setAttribute("aria-expanded", "false");
+      }
+    });
+  }
   about.addEventListener("click", (e) => {
     if (e.target.closest("[data-close]") || e.target === about) about.close();
   });
