@@ -153,11 +153,13 @@
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
+      // OSM tiles (CARTO basemaps now demand an API key); at night the
+      // tiles are darkened with a canvas filter instead.
+      if (night) g.filter = "invert(0.92) hue-rotate(185deg) brightness(0.82) contrast(0.92) saturate(0.7)";
       for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) {
         const img = new Image(); img.crossOrigin = "anonymous";
         img.onload = () => { g.drawImage(img, dx * 256, dy * 256); tex.needsUpdate = true; };
-        const sub = "abcd"[(cx + dx + cy + dy) % 4];
-        img.src = `https://${sub}.basemaps.cartocdn.com/${night ? "dark_all" : "light_all"}/${Z}/${cx + dx - 2}/${cy + dy - 2}.png`;
+        img.src = `https://tile.openstreetmap.org/${Z}/${cx + dx - 2}/${cy + dy - 2}.png`;
       }
       if (ground) { world.remove(ground); ground.material.map.dispose(); ground.material.dispose(); ground.geometry.dispose(); }
       ground = new THREE.Mesh(
@@ -197,6 +199,76 @@
         routeGroup.add(disc, inner);
       }
       world.add(routeGroup);
+    }
+
+    // --- 3D buildings with heights, Google-Maps-3D style ---
+    // Footprints + height/levels from OpenStreetMap via Overpass, extruded.
+    let buildings = null, buildingsKey = "";
+    async function buildBuildings() {
+      const key = `${ref.lat.toFixed(3)},${ref.lon.toFixed(3)}`;
+      if (key === buildingsKey) return;
+      buildingsKey = key;
+      const dLat = 0.0032, dLon = 0.0045;
+      const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
+      const query = `[out:json][timeout:25];way["building"](${bbox});out geom 800;`;
+      let data;
+      try {
+        const res = await fetch("https://overpass-api.de/api/interpreter", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: "data=" + encodeURIComponent(query),
+        });
+        if (!res.ok) throw new Error("overpass " + res.status);
+        data = await res.json();
+      } catch (e) {
+        buildingsKey = ""; // retry on next rebase
+        return;
+      }
+      if (!overlay.isConnected) return;
+      const { mergeGeometries } = await import("../vendor/three/BufferGeometryUtils.js");
+      const geos = [];
+      const palette = night
+        ? [0x2a3648, 0x323f55, 0x27334a, 0x38465e]
+        : [0xd8d2c4, 0xcfc8b8, 0xe2ddd2, 0xc9c2b2, 0xdcd6ca];
+      for (const el of data.elements || []) {
+        if (!el.geometry || el.geometry.length < 4) continue;
+        const tags = el.tags || {};
+        let height = parseFloat(tags.height);
+        if (!Number.isFinite(height)) {
+          const levels = parseFloat(tags["building:levels"]);
+          height = Number.isFinite(levels) ? levels * 3.1 : 10 + (el.id % 4) * 3;
+        }
+        height = Math.min(120, Math.max(3, height));
+        const shape = new THREE.Shape();
+        el.geometry.forEach((p, i) => {
+          const [x, z] = toMeters(p.lat, p.lon, ref);
+          if (i === 0) shape.moveTo(x, -z); else shape.lineTo(x, -z);
+        });
+        let geo;
+        try {
+          geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
+        } catch (e) { continue; }
+        geo.rotateX(-Math.PI / 2);
+        const color = new THREE.Color(palette[el.id % palette.length]);
+        const count = geo.attributes.position.count;
+        const colors = new Float32Array(count * 3);
+        for (let i = 0; i < count; i++) {
+          colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
+        }
+        geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+        geos.push(geo);
+      }
+      if (!geos.length) return;
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (buildings) {
+        world.remove(buildings);
+        buildings.geometry.dispose(); buildings.material.dispose();
+      }
+      buildings = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: night ? 0x0a0f18 : 0x2e2c28 }));
+      buildings.castShadow = true;
+      buildings.receiveShadow = true;
+      world.add(buildings);
     }
 
     // --- other vehicles as simple colored boxes ---
@@ -279,7 +351,7 @@
     // --- live movement with smoothing ---
     let disp = null, headingRad = 0, speedKmh = 0, lastPos = null, lastT = performance.now();
     let hudTimer = 0, othersTimer = 0;
-    buildGround(); buildRoute();
+    buildGround(); buildRoute(); buildBuildings();
 
     function resize() {
       const w = overlay.clientWidth, h = overlay.clientHeight;
@@ -301,7 +373,7 @@
         if (Math.hypot(rx, rz) > 260) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
-          buildGround(); buildRoute();
+          buildGround(); buildRoute(); buildBuildings();
           for (const mesh of others.values()) world.remove(mesh);
           others.clear();
         }
