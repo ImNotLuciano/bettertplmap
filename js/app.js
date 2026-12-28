@@ -247,6 +247,13 @@
       const other = merged.get(v.label);
       if (!other || (v.timestamp || 0) >= (other.timestamp || 0)) merged.set(v.label, v);
     }
+    // Out of service: in the position feed but with no active trip in the
+    // trip-update feed and no MaTO trip (depot / between duties / GPS on
+    // but not running). Only judged once trip updates have loaded.
+    const haveUpdates = state.updatesByLabel && state.updatesByLabel.size > 50;
+    for (const v of merged.values()) {
+      v.outOfService = haveUpdates && !v.tripId && !state.updatesByLabel.has(v.label);
+    }
     state.vehicles = merged;
   }
   let renderTimer = null, listTimer = null;
@@ -417,7 +424,7 @@
     if (map.getZoom() < 14 && !state.selectedRoutes.size) {
       return L.divIcon({
         className: "vehicle-marker",
-        html: `<svg class="vehicle-bubble is-dot ${stale ? "is-stale" : ""}" width="26" height="26" viewBox="0 0 40 40">${arrow(8)}<circle cx="20" cy="20" r="8" fill="${color}" stroke="#fff" stroke-width="3"/></svg>`,
+        html: `<svg class="vehicle-bubble is-dot ${v.outOfService ? "is-oos" : stale ? "is-stale" : ""}" width="26" height="26" viewBox="0 0 40 40">${arrow(8)}<circle cx="20" cy="20" r="8" fill="${color}" stroke="#fff" stroke-width="3"/></svg>`,
         iconSize: [0, 0],
       });
     }
@@ -425,7 +432,7 @@
     const fontSize = label.length <= 2 ? 13 : label.length === 3 ? 11 : 9;
     return L.divIcon({
       className: "vehicle-marker",
-      html: `<svg class="vehicle-bubble ${stale ? "is-stale" : ""}" width="42" height="42" viewBox="0 0 40 40">${arrow(13)}<circle cx="20" cy="20" r="13" fill="${color}" stroke="#fff" stroke-width="2.5"/><text x="20" y="20" text-anchor="middle" dominant-baseline="central" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="${fontSize}" fill="${text}">${esc(label)}</text></svg>`,
+      html: `<svg class="vehicle-bubble ${v.outOfService ? "is-oos" : stale ? "is-stale" : ""}" width="42" height="42" viewBox="0 0 40 40">${arrow(13)}<circle cx="20" cy="20" r="13" fill="${color}" stroke="#fff" stroke-width="2.5"/><text x="20" y="20" text-anchor="middle" dominant-baseline="central" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="${fontSize}" fill="${text}">${esc(label)}</text></svg>`,
       iconSize: [0, 0],
     });
   }
@@ -445,7 +452,8 @@
         state.markers.set(v.label, marker);
       } else {
         marker.setLatLng([v.lat, v.lon]);
-        marker.setIcon(vehicleIcon(v));
+        const iconKey = `${v.routeId}|${Math.round((v.bearing || 0) / 15)}|${v.outOfService ? 1 : 0}|${map.getZoom() < 14 && !state.selectedRoutes.size ? 0 : 1}`;
+        if (marker._iconKey !== iconKey) { marker._iconKey = iconKey; marker.setIcon(vehicleIcon(v)); }
       }
       marker._vehicle = v;
     }
@@ -505,8 +513,9 @@
     const photo = vehiclePhoto(v);
     const base = `<div class="popup">
       ${photo ? `<figure class="vehicle-photo"><img src="${photo.exactLarge}" alt="Foto della vettura ${esc(label)}" loading="lazy" data-step="0" onerror="const s=+this.dataset.step;this.dataset.step=s+1;if(s===0){this.src='${photo.large}';this.closest('figure').querySelector('figcaption').innerHTML='Foto della serie (vettura ${esc(label)} non fotografata) · <a href=&quot;${photo.page}&quot; target=&quot;_blank&quot; rel=&quot;noopener&quot;>tplitalia.it</a>'}else if(s===1)this.src='${photo.thumb}';else this.closest('figure').remove()"><figcaption>Vettura ${esc(label)} · foto <a href="${photo.page}" target="_blank" rel="noopener">tplitalia.it</a></figcaption></figure>` : ""}
-      <h3>${badge(route)} Vettura ${esc(label)}</h3>
+      <h3>${badge(route)} Vettura ${esc(label)}${v.outOfService ? ` <span class="oos-tag">fuori servizio</span>` : ""}</h3>
       <p>${esc(route ? route.long : "Linea non indicata nel feed")}</p>
+      ${v.outOfService ? `<p class="muted">⚠ Nessuna corsa attiva nel feed: probabilmente fuori servizio, in deposito o tra un turno e l'altro.</p>` : ""}
       ${fleet ? `<p class="muted">${esc(fleet.name)}${fleet.length ? ` · ${esc(fleet.length)} m` : ""}${fleet.capacity ? ` · capienza ${esc(fleet.capacity)}` : ""}${fleet.ac ? " · aria condizionata" : ""}</p>` : ""}
       <p class="muted">${age !== null ? `Posizione di ${age} s fa` : "Orario posizione non indicato"}${age !== null && age > (CFG.STALE_AFTER_S || 120) ? " · <strong>dato vecchio</strong>" : ""} · fonte ${esc(v.source || "GTT")}</p>
       <div class="popup-extra"><p class="muted">Cerco destinazione e prossima fermata…</p></div>
@@ -638,7 +647,7 @@
         ${photo ? `<img class="vehicle-thumb" src="${photo.exactThumb}" alt="" loading="lazy" onerror="if(this.src!=='${photo.thumb}')this.src='${photo.thumb}';else this.remove()">` : badge(route)}
         <span class="row-main"><strong>Vettura ${esc(v.label)}</strong>
         <small>${esc(route ? route.long : "linea non indicata")}</small></span>
-        <span class="row-side"><strong class="${stale ? "stale-pill" : "live-pill"}">${stale ? "vecchio" : "live"}</strong>
+        <span class="row-side"><strong class="${v.outOfService ? "oos-pill" : stale ? "stale-pill" : "live-pill"}">${v.outOfService ? "fuori servizio" : stale ? "vecchio" : "live"}</strong>
         <small>${age !== null ? `${age} s fa` : ""}</small></span>
       </button></li>`;
     }).join("") || `<li><p class="hint">Nessuna vettura nel feed con questa ricerca.</p></li>`;

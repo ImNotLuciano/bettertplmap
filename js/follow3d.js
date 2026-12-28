@@ -219,19 +219,20 @@
       const dLat = 0.0032, dLon = 0.0045;
       const bbox = `${ref.lat - dLat},${ref.lon - dLon},${ref.lat + dLat},${ref.lon + dLon}`;
       const query = `[out:json][timeout:25];way["building"](${bbox});out geom 800;`;
-      let data;
-      try {
-        const res = await fetch("https://overpass-api.de/api/interpreter", {
-          method: "POST",
-          headers: { "Content-Type": "application/x-www-form-urlencoded" },
-          body: "data=" + encodeURIComponent(query),
-        });
-        if (!res.ok) throw new Error("overpass " + res.status);
-        data = await res.json();
-      } catch (e) {
-        buildingsKey = ""; // retry on next rebase
-        return;
+      let data = null;
+      for (const host of ["overpass-api.de", "overpass.kumi.systems", "overpass.private.coffee"]) {
+        try {
+          const res = await fetch(`https://${host}/api/interpreter`, {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: "data=" + encodeURIComponent(query),
+          });
+          if (!res.ok) throw new Error("overpass " + res.status);
+          data = await res.json();
+          break;
+        } catch (e) { /* try next mirror */ }
       }
+      if (!data) { buildingsKey = ""; return; }
       if (!overlay.isConnected) return;
       const { mergeGeometries } = await import("../vendor/three/BufferGeometryUtils.js");
       const geos = [];
@@ -482,6 +483,7 @@
         if (Math.hypot(rx, rz) > 130) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
+          buildingsKey = ""; // geometry is in old reference coords: rebuild
           buildGround(); buildRoute(); buildBuildings();
           for (const entry of others.values()) world.remove(entry.holder);
           others.clear();
