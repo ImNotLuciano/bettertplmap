@@ -360,7 +360,7 @@
     }));
 
     // --- live movement with smoothing ---
-    let disp = null, headingRad = 0, speedKmh = 0, lastPos = null, lastT = performance.now(), lastFix = null;
+    let disp = null, headingRad = 0, headingTarget = null, speedKmh = 0, lastPos = null, lastT = performance.now(), lastFix = null;
     let hudTimer = 0, othersTimer = 0;
     buildGround(); buildRoute();
 
@@ -409,17 +409,27 @@
             const kmh = Math.min(90, d / (v.timestamp - lastFix.t) * 3.6);
             speedKmh = speedKmh * 0.5 + kmh * 0.5;
           }
+          if (lastFix) {
+            const dLat = v.lat - lastFix.lat, dLon = (v.lon - lastFix.lon) * Math.cos(v.lat * Math.PI / 180);
+            if (Math.hypot(dLat, dLon) * 111320 > 8) {
+              headingTarget = Math.atan2(dLon, dLat); // 0 = north, clockwise
+            } else if (Number.isFinite(v.bearing) && v.bearing) {
+              headingTarget = v.bearing * Math.PI / 180;
+            }
+          } else if (Number.isFinite(v.bearing) && v.bearing) {
+            headingTarget = v.bearing * Math.PI / 180;
+            headingRad = headingTarget;
+          }
           lastFix = { lat: v.lat, lon: v.lon, t: v.timestamp };
         }
         if (!v.timestamp || Date.now() / 1000 - v.timestamp > 20) speedKmh *= 0.98;
-        if (moved > 0.02) {
-          const targetHeading = Math.atan2(dx, -dz); // 0 = north, clockwise
-          let diff = targetHeading - headingRad;
+        // Heading only from fix-to-fix travel or the feed bearing, never
+        // from display gliding (that made the vehicle circle randomly).
+        if (headingTarget !== null) {
+          let diff = headingTarget - headingRad;
           while (diff > Math.PI) diff -= 2 * Math.PI;
           while (diff < -Math.PI) diff += 2 * Math.PI;
-          headingRad += diff * Math.min(1, dt * 2.2);
-        } else if (Number.isFinite(v.bearing)) {
-          headingRad = v.bearing * Math.PI / 180;
+          headingRad += diff * Math.min(1, dt * 1.8);
         }
         lastPos = { ...disp };
         if (cam.az === null) cam.az = headingRad - 0.65;
