@@ -384,12 +384,17 @@
         if (Math.hypot(rx, rz) > 130) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
-          buildingsKey = ""; // geometry is in old reference coords: rebuild
           buildGround(); buildRoute();
           for (const entry of others.values()) world.remove(entry.holder);
           others.clear();
         }
-        const [tx, tz] = toMeters(v.lat, v.lon, ref);
+        let [tx, tz] = toMeters(v.lat, v.lon, ref);
+        const fixAge = v.timestamp ? Date.now() / 1000 - v.timestamp : 0;
+        if (fixAge > 2.5 && speedKmh > 4) {
+          const ahead = Math.min(fixAge - 2.5, 12) * speedKmh / 3.6;
+          tx += Math.sin(headingRad) * ahead;
+          tz += -Math.cos(headingRad) * ahead;
+        }
         if (!disp) { disp = { x: tx, z: tz }; lastPos = { x: tx, z: tz }; }
         const k = 1 - Math.exp(-dt * 1.6); // smooth glide between GPS fixes
         disp.x += (tx - disp.x) * k;
