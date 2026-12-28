@@ -1194,7 +1194,7 @@
     btn.setAttribute("aria-pressed", "true");
     btn.textContent = t("atStopOn");
     banner(t("atStopSearching"));
-    atStopWatch = navigator.geolocation.watchPosition((pos) => {
+    const onPos = (pos) => {
       const { latitude: lat, longitude: lon } = pos.coords;
       let best = null;
       for (const stop of state.network.stops) {
@@ -1212,13 +1212,20 @@
         atStopId = null;
         banner(t("atStopNone"));
       }
-    }, () => {
+    };
+    const onErr = () => {
       banner(t("atStopDenied"));
       if (atStopWatch !== null) navigator.geolocation.clearWatch(atStopWatch);
       atStopWatch = null;
       btn.setAttribute("aria-pressed", "false");
       btn.textContent = t("atStopBtn");
-    }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 });
+    };
+    const opts = { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 };
+    // Ask for location permission right away, then keep watching.
+    navigator.geolocation.getCurrentPosition((pos) => {
+      onPos(pos);
+      atStopWatch = navigator.geolocation.watchPosition(onPos, onErr, opts);
+    }, onErr, opts);
   });
   $("#locateBtn").addEventListener("click", () => {
     map.locate({ setView: true, maxZoom: 16 });
