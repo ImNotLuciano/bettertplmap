@@ -396,7 +396,7 @@ dialog h3 { margin-bottom: 6px; }
   background-size: cover;
   background-position: center 30%;
   min-height: 112px;
-  align-items: flex-start;
+  align-items: center;
   width: min(580px, calc(100vw - 28px));
   justify-content: center;
   color: #fff;
