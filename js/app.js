@@ -448,9 +448,11 @@
           if (!t && schedEpoch) {
             const delay = (stu.arrival && stu.arrival.delay) ??
               (stu.departure && stu.departure.delay);
-            if (delay !== undefined && delay !== null) t = schedEpoch + delay;
+            if (delay !== undefined && delay !== null && Math.abs(delay) <= 3 * 3600) {
+              t = schedEpoch + delay;
+            }
           }
-          if (t && t >= now - 30) {
+          if (t && t >= now - 30 && t <= now + 6 * 3600) {
             const stopId = stu.stopId || (sched && sched[1]);
             nextStop = { stop: state.stopsById.get(stopId), time: t };
             if (schedEpoch) delayMin = Math.round((t - schedEpoch) / 60);
@@ -596,8 +598,11 @@
             if (!predicted) {
               const delay = (stu.departure && stu.departure.delay) ??
                 (stu.arrival && stu.arrival.delay);
-              if (delay !== undefined && delay !== null) predicted = scheduled + delay;
+              if (delay !== undefined && delay !== null && Math.abs(delay) <= 3 * 3600) {
+                predicted = scheduled + delay;
+              }
             }
+            if (predicted && Math.abs(predicted - scheduled) > 3 * 3600) predicted = null;
           }
         }
         const when = predicted || scheduled;

@@ -55,6 +55,11 @@
   const first = (msg, field) => (msg && msg[field] ? msg[field][0] : undefined);
   const all = (msg, field) => (msg && msg[field] ? msg[field] : []);
   const asInt = (v) => (v === undefined ? undefined : Number(v.varint));
+  // GTFS-RT delays are signed int32: a negative delay arrives as a 10-byte
+  // varint (two's complement), so it must be sign-extended back, otherwise
+  // "-60 seconds" reads as ~1.8e19.
+  const asSignedInt = (v) =>
+    (v === undefined ? undefined : Number(BigInt.asIntN(32, v.varint)));
   const asFloat = (v) => (v === undefined ? undefined : v.float);
   const asText = (v) => (v === undefined ? undefined : decoder.decode(v.bytes));
   const asMsg = (v) => (v === undefined ? undefined : parseMessage(v.bytes));
@@ -122,7 +127,7 @@
   function stopTimeEvent(v) {
     const m = asMsg(v);
     if (!m) return {};
-    return { delay: asInt(first(m, 1)), time: asInt(first(m, 2)) };
+    return { delay: asSignedInt(first(m, 1)), time: asInt(first(m, 2)) };
   }
 
   function decodeTripUpdates(buf) {
@@ -142,7 +147,7 @@
         vehicleId: vehicle.id,
         label: vehicle.label || vehicle.id,
         timestamp: asInt(first(tu, 4)),
-        delay: asInt(first(tu, 5)),
+        delay: asSignedInt(first(tu, 5)),
         stops: all(tu, 2).map((stuValue) => {
           const stu = asMsg(stuValue);
           return {
