@@ -413,10 +413,9 @@ dialog h3 { margin-bottom: 6px; }
 .lang-btn strong { color: var(--accent, #2563eb); }
 
 .terminus-sign {
-  transform: translate(-50%, -130%);
-  white-space: nowrap; color: #fff; font-size: 10px; font-weight: 750;
-  padding: 1px 5px; border-radius: 6px; border: 1.5px solid #fff;
-  box-shadow: 0 2px 8px rgba(0,0,0,.35); pointer-events: auto; cursor: pointer;
+  transform: translate(-50%, -100%);
+  font-size: 20px; line-height: 1; pointer-events: auto; cursor: pointer;
+  filter: drop-shadow(0 1px 3px rgba(0,0,0,.4));
 }
 
 .dir-legend { display: grid; gap: 4px; margin: 2px 0 6px; }

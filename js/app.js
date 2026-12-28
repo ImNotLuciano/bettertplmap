@@ -266,7 +266,7 @@
           const term = termini.get(stopId);
           const icon = term
             ? L.divIcon({ className: "", iconSize: [0, 0],
-                html: `<div class="terminus-sign" style="background:${dirColor(route, term.direction)}">🏁</div>` })
+                html: `<div class="terminus-sign">📍</div>` })
             : L.divIcon({ className: "", html: '<div class="stop-marker"></div>', iconSize: [0, 0] });
           L.marker([stop.lat, stop.lon], { icon, keyboard: false, zIndexOffset: term ? 500 : 0 })
             .on("click", () => showStop(stop.id, { pan: false })).addTo(routeStopLayer);
