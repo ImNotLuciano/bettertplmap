@@ -766,10 +766,8 @@
     if (state.selectedRoutes.size) {
       params.set("line", [...state.selectedRoutes].map((id) => (routeOf(id) || {}).short || id).join(","));
     }
-    if (state.currentStopId) {
-      const stop = state.stopsById.get(state.currentStopId);
-      if (stop) params.set("stop", stop.code);
-    }
+    // The selected stop is deliberately not kept in the URL: a refresh
+    // starts clean instead of reopening the previous stop.
     history.replaceState(null, "", params.toString() ? `?${params}` : location.pathname);
   }
   document.querySelector(".tabs").addEventListener("click", (e) => {
@@ -904,8 +902,7 @@
     startMaTO();
     await refreshRealtime();
     refreshAlerts();
-    const stopParam = params.get("stop");
-    if (stopParam && state.stopsByCode.has(stopParam)) showStop(state.stopsByCode.get(stopParam).id);
+    syncUrl(); // drop any stale ?stop= from older links
     const vehicleParam = params.get("vehicle");
     if (vehicleParam) focusVehicle(vehicleParam);
     setInterval(refreshRealtime, CFG.REFRESH_MS || 15000);
