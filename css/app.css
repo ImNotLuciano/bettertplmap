@@ -190,23 +190,12 @@ button { cursor: pointer; }
 
 /* Vehicle + stop markers */
 .vehicle-marker { background: none; border: 0; }
-.vehicle-pill {
+.vehicle-bubble {
   transform: translate(-50%, -50%);
-  display: inline-flex; align-items: center; gap: 3px;
-  padding: 3px 7px; border-radius: 999px; white-space: nowrap;
-  font: 800 11.5px/1.25 Inter, system-ui, sans-serif;
-  border: 2px solid #fff; box-shadow: 0 3px 10px rgba(2, 8, 23, .4);
-  color: #fff; background: var(--ink);
+  display: block; overflow: visible;
+  filter: drop-shadow(0 3px 6px rgba(2, 8, 23, .45));
 }
-.vehicle-pill .arrow { display: inline-block; font-size: 9px; }
-.vehicle-pill.is-stale { filter: grayscale(.85); opacity: .72; }
-.vehicle-dot {
-  transform: translate(-50%, -50%);
-  width: 13px; height: 13px; border-radius: 50%;
-  border: 2.5px solid #fff; box-shadow: 0 2px 7px rgba(2, 8, 23, .45);
-  background: var(--ink);
-}
-.vehicle-dot.is-stale { filter: grayscale(.85); opacity: .7; }
+.vehicle-bubble.is-stale { filter: grayscale(.85) drop-shadow(0 2px 5px rgba(2, 8, 23, .4)); opacity: .72; }
 .stop-marker {
   transform: translate(-50%, -50%);
   width: 11px; height: 11px; border-radius: 50%;

@@ -382,18 +382,23 @@
     const stale = v.timestamp && Date.now() / 1000 - v.timestamp > (CFG.STALE_AFTER_S || 120);
     const color = route ? `#${route.color}` : "#0b1220";
     const text = route ? `#${route.text}` : "#fff";
+    const bearing = Number.isFinite(v.bearing) ? Math.round(v.bearing) : null;
+    // Circle bubble with an arrowhead on its rim pointing where the
+    // vehicle is heading (bearing: 0 = north, clockwise).
+    const arrow = (r) => bearing === null ? "" :
+      `<g transform="rotate(${bearing} 20 20)"><path d="M20 ${20 - r - 8} L${20 + 6} ${20 - r + 3} L${20 - 6} ${20 - r + 3} Z" fill="${color}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></g>`;
     if (map.getZoom() < 14 && !state.selectedRoutes.size) {
       return L.divIcon({
         className: "vehicle-marker",
-        html: `<div class="vehicle-dot ${stale ? "is-stale" : ""}" style="background:${color}"></div>`,
+        html: `<svg class="vehicle-bubble is-dot ${stale ? "is-stale" : ""}" width="26" height="26" viewBox="0 0 40 40">${arrow(8)}<circle cx="20" cy="20" r="8" fill="${color}" stroke="#fff" stroke-width="3"/></svg>`,
         iconSize: [0, 0],
       });
     }
-    const arrow = v.bearing
-      ? `<span class="arrow" style="transform:rotate(${Math.round(v.bearing)}deg)">▲</span>` : "";
+    const label = route ? route.short : "?";
+    const fontSize = label.length <= 2 ? 13 : label.length === 3 ? 11 : 9;
     return L.divIcon({
       className: "vehicle-marker",
-      html: `<div class="vehicle-pill ${stale ? "is-stale" : ""}" style="background:${color};color:${text}">${arrow}${esc(route ? route.short : "?")}</div>`,
+      html: `<svg class="vehicle-bubble ${stale ? "is-stale" : ""}" width="42" height="42" viewBox="0 0 40 40">${arrow(13)}<circle cx="20" cy="20" r="13" fill="${color}" stroke="#fff" stroke-width="2.5"/><text x="20" y="20" text-anchor="middle" dominant-baseline="central" font-family="Inter, system-ui, sans-serif" font-weight="800" font-size="${fontSize}" fill="${text}">${esc(label)}</text></svg>`,
       iconSize: [0, 0],
     });
   }
