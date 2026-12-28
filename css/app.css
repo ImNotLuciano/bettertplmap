@@ -300,3 +300,21 @@ dialog h3 { margin-bottom: 6px; }
 .popup button.f3d-open { background: #ffd400; color: #0b1220; font-weight: 800; }
 .tiles-light { filter: grayscale(0.75) brightness(1.06) contrast(0.92); }
 .tiles-dark { filter: invert(0.92) hue-rotate(185deg) brightness(0.82) contrast(0.92) saturate(0.7); }
+.f3d-stop-popup {
+  position: absolute; right: 14px; top: 70px; width: min(86vw, 360px);
+  max-height: 70vh; overflow: auto; background: rgba(11, 18, 32, .9); color: #fff;
+  border-radius: 16px; padding: 14px 16px; backdrop-filter: blur(10px); z-index: 5;
+}
+.f3d-stop-popup h3 { margin: 0 28px 4px 0; font-size: 16px; }
+.f3d-stop-popup .sub { opacity: .8; font-size: 12.5px; margin-bottom: 8px; }
+.f3d-stop-popup .stop-routes { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.f3d-stop-popup .departure {
+  display: flex; gap: 10px; align-items: center; padding: 7px 0;
+  border-top: 1px solid rgba(255,255,255,.14); font-size: 13.5px;
+}
+.f3d-stop-popup .departure .when { margin-left: auto; text-align: right; }
+.f3d-stop-popup .departure small { display: block; opacity: .8; }
+.f3d-stop-close {
+  position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; border: 0;
+  border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
+}

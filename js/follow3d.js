@@ -104,6 +104,7 @@
         <button data-cam="top">Dall'alto</button>
         <span class="f3d-hint">Trascina per girare intorno · rotella/pizzico per zoom</span>
       </div>
+      <div class="f3d-stop-popup" hidden></div>
       <div class="f3d-loading">Carico il modello 3D…</div>`;
     document.body.appendChild(overlay);
     const $ = (s) => overlay.querySelector(s);
@@ -140,27 +141,27 @@
     let ref = { lat: ctx.vehicle.lat, lon: ctx.vehicle.lon };
 
     // --- ground tiles ---
-    const Z = 18;
+    const Z = 19;
     let ground = null, groundCenter = null;
     function buildGround() {
       const [cx, cy] = tileXY(ref.lat, ref.lon, Z);
-      const [nwLat, nwLon] = tileNW(cx - 3, cy - 3, Z);
-      const [seLat, seLon] = tileNW(cx + 4, cy + 4, Z);
+      const [nwLat, nwLon] = tileNW(cx - 4, cy - 4, Z);
+      const [seLat, seLon] = tileNW(cx + 5, cy + 5, Z);
       const [x0, z0] = toMeters(nwLat, nwLon, ref);
       const [x1, z1] = toMeters(seLat, seLon, ref);
       const w = x1 - x0, h = z1 - z0;
-      const cv = document.createElement("canvas"); cv.width = cv.height = 1792;
+      const cv = document.createElement("canvas"); cv.width = cv.height = 2304;
       const g = cv.getContext("2d");
-      g.fillStyle = night ? "#1a2432" : "#e8e4da"; g.fillRect(0, 0, 1792, 1792);
+      g.fillStyle = night ? "#1a2432" : "#e8e4da"; g.fillRect(0, 0, 2304, 2304);
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
       // Satellite ground (Esri World Imagery), darkened at night.
       if (night) g.filter = "brightness(0.5) saturate(0.8)";
-      for (let dy = 0; dy < 7; dy++) for (let dx = 0; dx < 7; dx++) {
+      for (let dy = 0; dy < 9; dy++) for (let dx = 0; dx < 9; dx++) {
         const img = new Image(); img.crossOrigin = "anonymous";
         img.onload = () => { g.drawImage(img, dx * 256, dy * 256); tex.needsUpdate = true; };
-        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${cy + dy - 3}/${cx + dx - 3}`;
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${cy + dy - 4}/${cx + dx - 4}`;
       }
       if (ground) { world.remove(ground); ground.material.map.dispose(); ground.material.dispose(); ground.geometry.dispose(); }
       ground = new THREE.Mesh(
@@ -195,9 +196,15 @@
         if (Math.abs(x) > 600 || Math.abs(z) > 600) continue;
         const disc = new THREE.Mesh(stopGeo, ringMat);
         disc.position.set(x, 0.15, z);
+        disc.userData.stop = s;
         const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.34, 16), stopMat);
         inner.position.set(x, 0.17, z);
-        routeGroup.add(disc, inner);
+        inner.userData.stop = s;
+        const hit = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 2.5, 10),
+          new THREE.MeshBasicMaterial({ visible: false }));
+        hit.position.set(x, 1.2, z);
+        hit.userData.stop = s;
+        routeGroup.add(disc, inner, hit);
       }
       world.add(routeGroup);
     }
@@ -303,29 +310,71 @@
     // --- other vehicles as simple colored boxes ---
     const others = new Map();
     const boxGeo = new THREE.BoxGeometry(11, 3, 2.5);
-    function syncOthers() {
-      const seen = new Set();
-      for (const v of ctx.getOthers()) {
-        if (v.label === ctx.label) continue;
-        const [x, z] = toMeters(v.lat, v.lon, ref);
-        if (Math.abs(x) > 450 || Math.abs(z) > 450) continue;
-        seen.add(v.label);
-        let mesh = others.get(v.label);
-        if (!mesh) {
-          mesh = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: v.color || 0x8899aa }));
-          mesh.castShadow = true;
-          others.set(v.label, mesh); world.add(mesh);
-        }
-        mesh.position.set(x, 1.5, z);
-        if (Number.isFinite(v.bearing)) mesh.rotation.y = -v.bearing * Math.PI / 180 + Math.PI / 2;
+    const modelCache = new Map();
+    let gltfLoader = null;
+    async function loadSeriesModel(key) {
+      if (!modelCache.has(key)) {
+        modelCache.set(key, (async () => {
+          if (!gltfLoader) {
+            const { GLTFLoader } = await import("../vendor/three/GLTFLoader.js");
+            gltfLoader = new GLTFLoader();
+          }
+          const glb = await loadModelGlb(key);
+          const gltf = await gltfLoader.parseAsync(glb, "");
+          const scene = gltf.scene;
+          scene.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+          scene.rotation.y = Math.PI / 2;
+          return scene;
+        })().catch(() => null));
       }
-      for (const [label, mesh] of others) {
-        if (!seen.has(label)) { world.remove(mesh); mesh.material.dispose(); others.delete(label); }
+      return modelCache.get(key);
+    }
+    function syncOthers() {
+      const list = ctx.getOthers()
+        .filter((v) => v.label !== ctx.label)
+        .map((v) => ({ v, pos: toMeters(v.lat, v.lon, ref) }))
+        .filter(({ pos }) => Math.abs(pos[0]) < 380 && Math.abs(pos[1]) < 380)
+        .sort((a, b) => (a.pos[0] ** 2 + a.pos[1] ** 2) - (b.pos[0] ** 2 + b.pos[1] ** 2))
+        .slice(0, 24);
+      const seen = new Set();
+      for (const { v, pos: [x, z] } of list) {
+        seen.add(v.label);
+        let entry = others.get(v.label);
+        if (!entry) {
+          const holder = new THREE.Group();
+          const placeholder = new THREE.Mesh(boxGeo,
+            new THREE.MeshLambertMaterial({ color: v.color || 0x8899aa }));
+          placeholder.position.y = 1.5;
+          placeholder.castShadow = true;
+          holder.add(placeholder);
+          entry = { holder, placeholder, modelLoaded: false };
+          others.set(v.label, entry);
+          world.add(holder);
+          const key = modelFor(v.label, v.fleetName, v.lengthM, v.routeType);
+          loadSeriesModel(key).then((scene) => {
+            if (!scene || !others.has(v.label)) return;
+            holder.remove(placeholder);
+            holder.add(scene.clone());
+            entry.modelLoaded = true;
+          });
+        }
+        entry.holder.position.set(x, 0, z);
+        if (Number.isFinite(v.bearing)) entry.holder.rotation.y = -v.bearing * Math.PI / 180;
+      }
+      for (const [label, entry] of others) {
+        if (!seen.has(label)) { world.remove(entry.holder); others.delete(label); }
       }
     }
 
     // --- the vehicle model ---
     const vehicleGroup = new THREE.Group(); scene.add(vehicleGroup);
+    // Sims-style plumbob so you never lose your vehicle.
+    const plumbob = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.15),
+      new THREE.MeshLambertMaterial({ color: 0x37e05a, emissive: 0x1d9e3d }));
+    plumbob.scale.y = 1.7;
+    plumbob.position.y = 7.2;
+    vehicleGroup.add(plumbob);
     let model = null;
     try {
       const key = modelFor(ctx.label, ctx.fleetName, ctx.lengthM, ctx.routeType);
@@ -365,6 +414,37 @@
       }
     });
     const endPointer = (e) => { pointers.delete(e.pointerId); lastPinch = 0; };
+    let downAt = null;
+    canvas.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+    canvas.addEventListener("pointerup", async (e) => {
+      if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 6) return;
+      downAt = null;
+      if (!routeGroup || !ctx.getStopHtml) return;
+      const rect = canvas.getBoundingClientRect();
+      const mouse = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1);
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(mouse, camera);
+      const hits = ray.intersectObjects(routeGroup.children, false)
+        .filter((h) => h.object.userData.stop);
+      const popup = $(".f3d-stop-popup");
+      if (!hits.length) { popup.hidden = true; return; }
+      const stop = hits[0].object.userData.stop;
+      popup.hidden = false;
+      popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>Carico le partenze…</p>`;
+      popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
+      try {
+        const html = await ctx.getStopHtml(stop.id);
+        if (!popup.hidden) {
+          popup.innerHTML = `<button class="f3d-stop-close">✕</button>` + html;
+          popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
+        }
+      } catch (err) {
+        popup.innerHTML = `<button class="f3d-stop-close">✕</button><p>Partenze non disponibili.</p>`;
+        popup.querySelector(".f3d-stop-close").addEventListener("click", () => { popup.hidden = true; });
+      }
+    });
     canvas.addEventListener("pointerup", endPointer);
     canvas.addEventListener("pointercancel", endPointer);
     canvas.addEventListener("wheel", (e) => {
@@ -399,11 +479,11 @@
       if (v) {
         // Rebase the world when the vehicle travels far from the reference.
         const [rx, rz] = toMeters(v.lat, v.lon, ref);
-        if (Math.hypot(rx, rz) > 180) {
+        if (Math.hypot(rx, rz) > 130) {
           ref = { lat: v.lat, lon: v.lon };
           disp = null;
           buildGround(); buildRoute(); buildBuildings();
-          for (const mesh of others.values()) world.remove(mesh);
+          for (const entry of others.values()) world.remove(entry.holder);
           others.clear();
         }
         const [tx, tz] = toMeters(v.lat, v.lon, ref);
@@ -428,6 +508,8 @@
       }
       if (disp) {
         vehicleGroup.position.set(disp.x, 0, disp.z);
+        plumbob.rotation.y = now / 450;
+        plumbob.position.y = 7.2 + Math.sin(now / 380) * 0.45;
         vehicleGroup.rotation.y = -headingRad;
         sun.position.set(disp.x + 80, 120, disp.z - 60);
         sun.target.position.set(disp.x, 0, disp.z);

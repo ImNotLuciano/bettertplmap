@@ -542,7 +542,7 @@
           if (seenStops.has(stopId)) continue;
           seenStops.add(stopId);
           const stop = state.stopsById.get(stopId);
-          if (stop) stops.push({ lat: stop.lat, lon: stop.lon });
+          if (stop) stops.push({ id: stop.id, lat: stop.lat, lon: stop.lon });
         }
       }
       let info = { title: `Vettura ${label}`, sub: route ? route.long : "", stale: false };
@@ -573,10 +573,35 @@
         shape,
         stops,
         getVehicle: () => state.vehicles.get(label) || null,
-        getOthers: () => [...state.vehicles.values()].map((o) => ({
-          label: o.label, lat: o.lat, lon: o.lon, bearing: o.bearing,
-          color: (() => { const r = routeOf(o.routeId); return r ? parseInt(r.color, 16) : 0x8899aa; })(),
-        })),
+        getOthers: () => [...state.vehicles.values()].map((o) => {
+          const r = routeOf(o.routeId);
+          const f = state.network && state.network.fleet[o.label];
+          return {
+            label: o.label, lat: o.lat, lon: o.lon, bearing: o.bearing,
+            color: r ? parseInt(r.color, 16) : 0x8899aa,
+            fleetName: f ? f.name : "",
+            lengthM: f ? parseFloat(f.length) : NaN,
+            routeType: r ? r.type : null,
+          };
+        }),
+        getStopHtml: async (stopId) => {
+          const stop = state.stopsById.get(stopId);
+          if (!stop) return "<p>Fermata non trovata.</p>";
+          const departures = await collectDepartures(stop, { limit: 12 });
+          const now = Date.now() / 1000;
+          const rows = departures.length ? departures.map((d) => {
+            const mins = Math.max(0, Math.round((d.when - now) / 60));
+            const delay = d.predicted ? Math.round((d.predicted - d.scheduled) / 60) : null;
+            return `<div class="departure">${badge(routeOf(d.routeId))}
+              <span><strong>${esc(d.headsign)}</strong>${d.vehicleLabel ? `<small>vettura ${esc(d.vehicleLabel)}</small>` : ""}</span>
+              <span class="when"><strong>${mins === 0 ? "ora" : mins + " min"}</strong>
+              <small>${fmtClock(d.when)} · ${d.predicted ? `tempo reale${delay ? ` (${delay > 0 ? "+" : ""}${delay})` : ""}` : "orario programmato"}</small></span></div>`;
+          }).join("") : "<p>Nessuna partenza nelle prossime 3 ore.</p>";
+          return `<h3>${esc(stop.code)} — ${esc(stop.name)}</h3>
+            <div class="sub">${esc(stop.desc || "")}${stop.wheelchair ? " · accessibile ♿" : ""}</div>
+            <div class="stop-routes">${stop.routes.map((id) => badge(routeOf(id))).join("")}</div>
+            ${rows}`;
+        },
         getInfo: () => info,
       });
       return;
