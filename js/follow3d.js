@@ -364,6 +364,45 @@
     let hudTimer = 0, othersTimer = 0;
     buildGround(); buildRoute();
 
+    // --- snap to route shape: GPS sources jump around, the road doesn't ---
+    const shapeRef = ctx.shape && ctx.shape.length ? { lat: ctx.shape[0][0], lon: ctx.shape[0][1] } : null;
+    const shapePts = shapeRef ? ctx.shape.map(([lat, lon]) => toMeters(lat, lon, shapeRef)) : [];
+    const shapeCum = [0];
+    for (let i = 1; i < shapePts.length; i++) {
+      shapeCum.push(shapeCum[i - 1] + Math.hypot(shapePts[i][0] - shapePts[i - 1][0], shapePts[i][1] - shapePts[i - 1][1]));
+    }
+    let snapIdx = -1, dispS = null;
+    function projectOnShape(v) {
+      if (shapePts.length < 2) return null;
+      const [px, pz] = toMeters(v.lat, v.lon, shapeRef);
+      const lo = snapIdx < 0 ? 0 : Math.max(0, snapIdx - 30);
+      const hi = snapIdx < 0 ? shapePts.length - 2 : Math.min(shapePts.length - 2, snapIdx + 60);
+      let best = null;
+      for (let i = lo; i <= hi; i++) {
+        const [ax, az] = shapePts[i], [bx, bz] = shapePts[i + 1];
+        const abx = bx - ax, abz = bz - az;
+        const len2 = abx * abx + abz * abz || 1;
+        let t = ((px - ax) * abx + (pz - az) * abz) / len2;
+        t = Math.max(0, Math.min(1, t));
+        const qx = ax + abx * t, qz = az + abz * t;
+        const d = Math.hypot(px - qx, pz - qz);
+        if (!best || d < best.d) best = { d, i, s: shapeCum[i] + Math.sqrt(len2) * t, tx: abx, tz: abz };
+      }
+      if (!best || best.d > 70) return null;
+      snapIdx = best.i;
+      return best;
+    }
+    function pointAtS(s) {
+      s = Math.max(0, Math.min(shapeCum[shapeCum.length - 1], s));
+      let i = snapIdx < 0 ? 0 : snapIdx;
+      while (i < shapePts.length - 2 && shapeCum[i + 1] < s) i++;
+      while (i > 0 && shapeCum[i] > s) i--;
+      const segLen = shapeCum[i + 1] - shapeCum[i] || 1;
+      const t = (s - shapeCum[i]) / segLen;
+      return [shapePts[i][0] + (shapePts[i + 1][0] - shapePts[i][0]) * t,
+              shapePts[i][1] + (shapePts[i + 1][1] - shapePts[i][1]) * t];
+    }
+
     function resize() {
       const w = overlay.clientWidth, h = overlay.clientHeight;
       renderer.setSize(w, h, false);
@@ -390,7 +429,20 @@
         }
         let [tx, tz] = toMeters(v.lat, v.lon, ref);
         const fixAge = v.timestamp ? Date.now() / 1000 - v.timestamp : 0;
-        if (fixAge > 2.5 && speedKmh > 4) {
+        const snapped = projectOnShape(v);
+        if (snapped) {
+          if (dispS === null) dispS = snapped.s;
+          let targetS = snapped.s;
+          if (fixAge > 2.5 && speedKmh > 4) {
+            targetS += Math.min(fixAge - 2.5, 12) * speedKmh / 3.6;
+          }
+          const ks = 1 - Math.exp(-dt * 1.4);
+          dispS += (targetS - dispS) * ks;
+          const [sx, sz] = pointAtS(dispS);
+          const [ox, oz] = toMeters(ref.lat, ref.lon, shapeRef);
+          tx = sx - ox; tz = sz - oz;
+          headingTarget = Math.atan2(snapped.tx, -snapped.tz);
+        } else if (fixAge > 2.5 && speedKmh > 4) {
           const ahead = Math.min(fixAge - 2.5, 12) * speedKmh / 3.6;
           tx += Math.sin(headingRad) * ahead;
           tz += -Math.cos(headingRad) * ahead;
@@ -411,7 +463,7 @@
           }
           if (lastFix) {
             const dLat = v.lat - lastFix.lat, dLon = (v.lon - lastFix.lon) * Math.cos(v.lat * Math.PI / 180);
-            if (Math.hypot(dLat, dLon) * 111320 > 8) {
+            if (!snapped && Math.hypot(dLat, dLon) * 111320 > 8) {
               headingTarget = Math.atan2(dLon, dLat); // 0 = north, clockwise
             } else if (Number.isFinite(v.bearing) && v.bearing) {
               headingTarget = v.bearing * Math.PI / 180;
