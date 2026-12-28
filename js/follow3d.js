@@ -132,6 +132,8 @@
     sun.shadow.camera.left = -60; sun.shadow.camera.right = 60;
     sun.shadow.camera.top = 60; sun.shadow.camera.bottom = -60;
     sun.shadow.camera.far = 400;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 1.2;
     scene.add(sun); scene.add(sun.target);
 
     const world = new THREE.Group(); scene.add(world);
@@ -153,13 +155,12 @@
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 8;
-      // OSM tiles (CARTO basemaps now demand an API key); at night the
-      // tiles are darkened with a canvas filter instead.
-      if (night) g.filter = "invert(0.92) hue-rotate(185deg) brightness(0.82) contrast(0.92) saturate(0.7)";
+      // Satellite ground (Esri World Imagery), darkened at night.
+      if (night) g.filter = "brightness(0.5) saturate(0.8)";
       for (let dy = 0; dy < 5; dy++) for (let dx = 0; dx < 5; dx++) {
         const img = new Image(); img.crossOrigin = "anonymous";
         img.onload = () => { g.drawImage(img, dx * 256, dy * 256); tex.needsUpdate = true; };
-        img.src = `https://tile.openstreetmap.org/${Z}/${cx + dx - 2}/${cy + dy - 2}.png`;
+        img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${Z}/${cy + dy - 2}/${cx + dx - 2}`;
       }
       if (ground) { world.remove(ground); ground.material.map.dispose(); ground.material.dispose(); ground.geometry.dispose(); }
       ground = new THREE.Mesh(
@@ -265,7 +266,35 @@
         world.remove(buildings);
         buildings.geometry.dispose(); buildings.material.dispose();
       }
-      buildings = new THREE.Mesh(merged, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: night ? 0x0a0f18 : 0x2e2c28 }));
+      const facadeMat = new THREE.MeshLambertMaterial({
+        vertexColors: true, emissive: night ? 0x0a0f18 : 0x2e2c28,
+      });
+      // Procedural facades: window grid drawn in the shader on vertical
+      // faces (real photo facades would need Google 3D Tiles + API key).
+      facadeMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vPos; varying vec3 vNorm;")
+          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvPos = position; vNorm = normal;");
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", "#include <common>\nvarying vec3 vPos; varying vec3 vNorm;")
+          .replace("#include <color_fragment>", `#include <color_fragment>
+            if (abs(vNorm.y) < 0.5) {
+              float u = abs(vNorm.x) > abs(vNorm.z) ? vPos.z : vPos.x;
+              float floorH = 3.1;
+              float fy = fract(vPos.y / floorH);
+              float fx = fract(u / 2.9);
+              float win = step(0.22, fx) * step(fx, 0.78) * step(0.32, fy) * step(fy, 0.86);
+              float ground = step(vPos.y, 3.4);
+              vec3 winColor = ${"${night ? 'vec3(0.95, 0.75, 0.35)' : 'vec3(0.16, 0.22, 0.30)'}"};
+              float lit = step(0.45, fract(sin(dot(floor(vec2(u / 2.9, vPos.y / floorH)), vec2(12.9898, 78.233))) * 43758.5453));
+              float fade = smoothstep(300.0, 130.0, length(vViewPosition));
+              diffuseColor.rgb = mix(diffuseColor.rgb, winColor, fade * win * mix(1.0, lit, ${"${night ? '1.0' : '0.0'}"}) * 0.92);
+              diffuseColor.rgb *= 1.0 - ground * 0.18;
+            } else {
+              diffuseColor.rgb *= 0.8; // roofs a bit darker
+            }`);
+      };
+      buildings = new THREE.Mesh(merged, facadeMat);
       buildings.castShadow = true;
       buildings.receiveShadow = true;
       world.add(buildings);
