@@ -1,9 +1,10 @@
 # BetterTPLmap — Turin edition
 
-An independent, unofficial live map of buses, trams and metro in Turin,
-built from scratch on official open data. Search lines, stops and vehicle
-numbers, watch vehicles move, check real-time departures and GTT alerts,
-and find direct trips between two stops.
+A live map of buses, trams and metro in Turin, born from a simple idea:
+make local public transport easier and nicer to use. Search lines, stops
+and vehicle numbers, watch vehicles move in real time, check departures
+and GTT alerts, find direct trips between two stops, and even follow a
+vehicle in 3D with its real series model.
 
 **Data source: GTT S.p.A. – Gruppo Torinese Trasporti**
 ([gtt.to.it](https://www.gtt.to.it)) — official GTFS static feed and
@@ -12,12 +13,12 @@ non-commercially with attribution as their licence requires. Live
 positions are merged with the **MaTO (Muoversi a Torino / 5T)** MQTT feed
 (freshest position wins, source shown per vehicle; disable with
 `MATO_ENABLED: false` in `js/config.js`). Map data
-© OpenStreetMap contributors; basemaps CARTO / Esri; rail overlay
+© OpenStreetMap contributors; basemaps OpenStreetMap / Esri; rail overlay
 © OpenRailwayMap; mapping library Leaflet (BSD, included).
 
-This project is not affiliated with GTT. It contains no code, graphics,
-text or data taken from any other Turin transit map — see
-`CLEAN_ROOM.md` for how it was built and what each part comes from.
+This is an independent, unofficial project, not affiliated with GTT.
+It exists to give Turin commuters a clearer, faster and more fun way to
+follow their bus or tram.
 
 ## Run it locally
 

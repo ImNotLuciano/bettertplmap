@@ -5,5 +5,5 @@ The original code, design and texts in this project are the author's.
 Third-party components keep their own licences:
 - Leaflet: BSD 2-Clause (vendor/leaflet/LICENSE)
 - Transit data: GTT S.p.A. – Gruppo Torinese Trasporti, non-commercial
-  use with attribution (see CLEAN_ROOM.md)
-- Map tiles: OpenStreetMap contributors, CARTO, Esri, OpenRailwayMap
+  use with attribution
+- Map tiles: OpenStreetMap contributors, Esri, OpenRailwayMap
