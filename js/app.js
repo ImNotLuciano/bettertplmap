@@ -1352,12 +1352,6 @@
           text: route ? `#${route.text}` : "#ffffff",
           stale: !!(v.timestamp && Date.now() / 1000 - v.timestamp > (CFG.STALE_AFTER_S || 120)),
           oos: !!v.outOfService,
-          // Same model inputs as the Segui in 3D overlay, so the followed
-          // vehicle renders as its real series model on the 3D map too.
-          fleetName: v.simulated ? "Metro VAL 208" : fleet ? fleet.name : "",
-          lengthM: v.simulated ? 52 : fleet ? parseFloat(fleet.length) : NaN,
-          routeType: route ? route.type : null,
-          simulated: !!v.simulated,
         };
       }),
       getRoutes: () => {
@@ -1430,7 +1424,7 @@
         const followV = state.followLabel ? state.vehicles.get(state.followLabel) : null;
         // MapLibre zoom = Leaflet zoom - 1 at the same scale (512px tiles);
         // from a wide 2D view, dive to street level so buildings show.
-        const zoom = followV ? 16.8 : map.getZoom() >= 15 ? map.getZoom() - 1 : 16.2;
+        const zoom = followV ? 16.1 : map.getZoom() >= 15 ? map.getZoom() - 1.6 : 15.5;
         await Map3D.setActive(true, {
           lat: followV ? followV.lat : c.lat,
           lon: followV ? followV.lon : c.lng,

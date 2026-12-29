@@ -436,6 +436,26 @@ dialog h3 { margin-bottom: 6px; }
 /* ---- 2D / 3D map mode (MapLibre) ---- */
 #map3d { position: fixed; inset: 0; z-index: 1; background: linear-gradient(180deg, #7fb2e8, #dcebf7 55%, #e8eef2); }
 #map3d[hidden] { display: none; }
+/* Soft fog around the outline of the 3D view: tile/terrain borders and
+   the horizon edge fade out instead of ending in a cranky hard line. */
+.map3d-fog {
+  position: fixed; inset: 0; z-index: 2; pointer-events: none;
+  background:
+    linear-gradient(180deg, rgba(220,235,247,.85) 0%, rgba(220,235,247,0) 12%),
+    linear-gradient(0deg, rgba(232,238,242,.75) 0%, rgba(232,238,242,0) 11%),
+    linear-gradient(90deg, rgba(232,238,242,.65) 0%, rgba(232,238,242,0) 9%),
+    linear-gradient(270deg, rgba(232,238,242,.65) 0%, rgba(232,238,242,0) 9%),
+    radial-gradient(120% 90% at 50% 46%, rgba(232,238,242,0) 58%, rgba(232,238,242,.55) 100%);
+}
+.map3d-fog[hidden] { display: none; }
+.map3d-fog.is-night {
+  background:
+    linear-gradient(180deg, rgba(10,15,30,.9) 0%, rgba(10,15,30,0) 12%),
+    linear-gradient(0deg, rgba(13,21,38,.8) 0%, rgba(13,21,38,0) 11%),
+    linear-gradient(90deg, rgba(13,21,38,.7) 0%, rgba(13,21,38,0) 9%),
+    linear-gradient(270deg, rgba(13,21,38,.7) 0%, rgba(13,21,38,0) 9%),
+    radial-gradient(120% 90% at 50% 46%, rgba(13,21,38,0) 58%, rgba(13,21,38,.6) 100%);
+}
 body.map3d-on #map { visibility: hidden; }
 body.map3d-on .leaflet-control-container { display: none; }
 .view-toggle {

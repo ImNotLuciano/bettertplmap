@@ -7,9 +7,8 @@ and GTT alerts, find direct trips between two stops, and even follow a
 vehicle in 3D with its real series model, or switch the whole map to a
 F4map-style 3D city view (2D/3D toggle): OpenStreetMap buildings extruded
 to their real height, trees/green, day/night, live vehicles, selected
-lines and stops, and a chase camera that renders the followed vehicle
-as the same real 3D series model used by Segui in 3D (bubble fallback
-if a model fails to load) — built on MapLibre GL + free
+lines and stops, a chase camera, and a soft fog around the view edges
+so tile borders fade out — built on MapLibre GL + free
 OpenFreeMap vector tiles, since F4map is a proprietary service with no
 public/free API or embed licence.
 
