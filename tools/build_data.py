@@ -16,7 +16,7 @@ Outputs (relative to the site root):
 Run daily (server.py does it automatically when the data is stale):
   python3 tools/build_data.py [--gtfs path-or-url] [--date YYYYMMDD]
 """
-import argparse, csv, io, json, math, sys, urllib.request, zipfile
+import argparse, csv, io, json, math, sys, time, urllib.request, zipfile
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -98,10 +98,25 @@ def main():
         cache = ROOT / "tools" / ".cache"
         cache.mkdir(exist_ok=True)
         local = cache / "gtt_gtfs.zip"
-        print(f"downloading {args.gtfs} ...", flush=True)
-        req = urllib.request.Request(args.gtfs, headers={"User-Agent": "BetterTPLmap data builder (non-commercial)"})
-        with urllib.request.urlopen(req, timeout=120) as resp, open(local, "wb") as fh:
-            fh.write(resp.read())
+        # Retry: a truncated download must never kill the daily rebuild.
+        for attempt in range(1, 6):
+            try:
+                print(f"downloading {args.gtfs} (attempt {attempt}/5) ...", flush=True)
+                req = urllib.request.Request(args.gtfs, headers={"User-Agent": "BetterTPLmap data builder (non-commercial)"})
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    expected = int(resp.headers.get("Content-Length") or 0)
+                    data = resp.read()
+                if expected and len(data) != expected:
+                    raise IOError(f"truncated download: {len(data)}/{expected} bytes")
+                if not zipfile.is_zipfile(io.BytesIO(data)):
+                    raise IOError("downloaded file is not a valid zip")
+                local.write_bytes(data)
+                break
+            except Exception as e:
+                print(f"download failed: {e}", flush=True)
+                if attempt == 5:
+                    raise
+                time.sleep(10 * attempt)
         gtfs_path = local
     else:
         gtfs_path = Path(args.gtfs)

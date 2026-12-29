@@ -7,9 +7,13 @@
 <meta name="description" content="Mappa in tempo reale di bus, tram e metro a Torino. Progetto indipendente, dati aperti GTT.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://tile.openstreetmap.org">
+<link rel="preconnect" href="https://gloriusrails.vogliosoldi10078.workers.dev">
+<link rel="preload" href="data/network.json" as="fetch" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/app.css?v=20261229-0155">
+<link rel="stylesheet" href="css/app.css?v=20261229-1745">
 </head>
 <body>
 <div id="map3d" hidden aria-label="Mappa 3D di Torino"></div>
@@ -161,14 +165,11 @@
   <p class="muted" id="dataMeta"></p>
 </dialog>
 
-<script src="vendor/leaflet/leaflet.js"></script>
-<script src="js/config.js?v=20261229-0155"></script>
-<script src="js/protobuf.js?v=20261229-0155"></script>
-<script src="js/mato.js?v=20261229-0155"></script>
-<script src="js/photos.js?v=20261229-0155"></script>
-<script src="js/i18n.js?v=20261229-0155"></script>
-<script src="js/follow3d.js?v=20261229-0155"></script>
-<script src="js/map3d.js?v=20261229-0155"></script>
-<script src="js/app.js?v=20261229-0155"></script>
+<script defer src="vendor/leaflet/leaflet.js"></script>
+<script defer src="js/config.js?v=20261229-1745"></script>
+<script defer src="js/protobuf.js?v=20261229-1745"></script>
+<script defer src="js/mato.js?v=20261229-1745"></script>
+<script defer src="js/i18n.js?v=20261229-1745"></script>
+<script defer src="js/app.js?v=20261229-1745"></script>
 </body>
 </html>

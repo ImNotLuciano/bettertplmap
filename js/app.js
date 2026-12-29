@@ -10,6 +10,17 @@
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const norm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const t = (key, vars) => window.I18N.t(key, vars);
+  const lazyScripts = new Map();
+  function loadScriptOnce(src) {
+    if (!lazyScripts.has(src)) lazyScripts.set(src, new Promise((resolve, reject) => {
+      const el = document.createElement("script");
+      el.src = src; el.onload = resolve; el.onerror = reject;
+      document.head.appendChild(el);
+    }));
+    return lazyScripts.get(src);
+  }
+  const idle = (fn) => ("requestIdleCallback" in window)
+    ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 1200);
 
   const state = {
     network: null,
@@ -112,19 +123,61 @@
   }
   function loadRouteData(routeId) {
     if (!state.routeData.has(routeId)) {
-      state.routeData.set(routeId,
-        fetch(`data/routes/${encodeURIComponent(routeId)}.json`)
+      const day = (state.network && state.network.meta && state.network.meta.service_date) || "";
+      const url = `data/routes/${encodeURIComponent(routeId)}.json${day ? `?d=${day}` : ""}`;
+      const promise = fetch(url)
+        .then((r) => { if (!r.ok) throw new Error(`route ${routeId}: HTTP ${r.status}`); return r.json(); })
+        .then((data) => {
+          if (!data || !data.trips || !Object.keys(data.trips).length) throw new Error(`route ${routeId}: empty`);
+          return data;
+        })
+        .catch(() => fetch(`${url}${day ? "&" : "?"}t=${Date.now()}`, { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : { trips: {} }))
-          .catch(() => ({ trips: {} })));
+          .catch(() => ({ trips: {} })))
+        .then((data) => {
+          // Never pin a failed/empty load for the whole session: a route
+          // file fetched during the daily rebuild must heal on next tap.
+          if (!data.trips || !Object.keys(data.trips).length) state.routeData.delete(routeId);
+          return data;
+        });
+      state.routeData.set(routeId, promise);
     }
     return state.routeData.get(routeId);
   }
 
   // ---------- network ----------
+  function romeToday() {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" })
+      .format(new Date()).replace(/-/g, "");
+  }
   async function loadNetwork() {
-    const res = await fetch("data/network.json");
+    // Daily cache-bust: never serve yesterday's timetable from browser/CDN cache.
+    let res = await fetch("data/network.json");
     if (!res.ok) throw new Error(t("networkNotFound"));
     state.network = await res.json();
+    if ((state.network.meta || {}).service_date !== romeToday()) {
+      // Maybe just a stale cache copy: one no-store retry before declaring stale.
+      try {
+        const retry = await fetch(`data/network.json?d=${romeToday()}&t=${Date.now()}`, { cache: "no-store" });
+        if (retry.ok) {
+          const fresh = await retry.json();
+          if ((fresh.meta || {}).service_date === romeToday()) state.network = fresh;
+        }
+      } catch (e) { /* keep first copy */ }
+    }
+    state.dataStale = (state.network.meta || {}).service_date !== romeToday();
+    if (state.dataStale) {
+      banner(t("bannerStaleData"));
+      // Self-heal: when the automatic rebuild lands, reload into fresh data.
+      const recheck = setInterval(async () => {
+        try {
+          const r = await fetch(`data/network.json?d=${romeToday()}&t=${Date.now()}`, { cache: "no-store" });
+          if (r.ok && ((await r.json()).meta || {}).service_date === romeToday()) {
+            clearInterval(recheck); location.reload();
+          }
+        } catch (e) { /* try again next tick */ }
+      }, 5 * 60 * 1000);
+    }
     for (const route of state.network.routes) state.routesById.set(route.id, route);
     // MaTO names lines slightly differently ("59B" = GTFS "59/", "16CD" = "16 CD").
     for (const route of state.network.routes) {
@@ -139,8 +192,7 @@
     $("#dataMeta").textContent = t("dataMeta", {
       version: meta.feed_version || "?", date: meta.service_date || "?", built: meta.built || "?",
     });
-    $("#stopOptions").innerHTML = state.network.stops
-      .map((s) => `<option value="${esc(s.code)} — ${esc(s.name)}"></option>`).join("");
+    // 7k datalist options are built on first trip-tab use, not at boot.
     renderLines();
     renderVehicles();
   }
@@ -523,7 +575,7 @@
       state.updatesByLabel = new Map(updates.updates.filter((u) => u.label).map((u) => [u.label, u]));
       state.feedTimestamp = positions.timestamp;
       dot.className = "live-dot";
-      banner("");
+      banner(state.dataStale ? t("bannerStaleData") : "");
     } catch (err) {
       if (state.matoStatus === "live") {
         dot.className = "live-dot is-waiting";
@@ -737,7 +789,12 @@
   }
   document.addEventListener("click", (event) => {
     const follow3d = event.target.closest("[data-follow3d]");
-    if (follow3d && window.Follow3D) {
+    if (follow3d) {
+      if (!window.Follow3D) {
+        loadScriptOnce("js/follow3d.js?v=20261229-1745")
+          .then(() => follow3d.click()).catch(() => {});
+        return;
+      }
       const label = follow3d.dataset.follow3d;
       const v = state.vehicles.get(label);
       if (!v) return;
@@ -934,44 +991,62 @@
   async function collectDepartures(stop, { routeId = null, direction = null, limit = 14 } = {}) {
     const serviceDate = (state.network.meta || {}).service_date;
     const now = Date.now() / 1000;
-    const departures = [];
-    const routeIds = routeId ? [routeId] : stop.routes;
-    for (const rid of routeIds) {
-      const data = await loadRouteData(rid);
-      for (const [tripId, trip] of Object.entries(data.trips)) {
-        if (direction !== null && trip.d !== direction) continue;
-        const entry = trip.stops.find((s) => s[1] === stop.id);
-        if (!entry) continue;
-        const scheduled = romeMidnightEpoch(serviceDate, trip.day || 0) + entry[3];
-        if (scheduled < now - 3600 || scheduled > now + 3 * 3600) continue;
-        let predicted = null;
-        const update = state.updatesByTrip.get(tripId);
-        if (update) {
-          const stu = update.stops.find((s) => s.sequence === entry[0] || s.stopId === stop.id);
-          if (stu) {
-            predicted = (stu.departure && stu.departure.time) ||
-              (stu.arrival && stu.arrival.time) || null;
-            if (!predicted) {
-              const delay = (stu.departure && stu.departure.delay) ??
-                (stu.arrival && stu.arrival.delay);
-              if (delay !== undefined && delay !== null && Math.abs(delay) <= 3 * 3600) {
-                predicted = scheduled + delay;
-              }
-            }
-            if (predicted && Math.abs(predicted - scheduled) > 3 * 3600) predicted = null;
-          }
-        }
-        const when = predicted || scheduled;
-        if (when < now - 60) continue;
-        departures.push({
-          routeId: rid, tripId, headsign: trip.h, direction: trip.d,
-          scheduled, predicted, when,
-          vehicleLabel: update ? update.label : null,
-        });
-      }
+    // Surface stop next to an M1 station (e.g. 27 XVIII Dicembre) also
+    // shows simulated M1 departures from the metro station stop nearby.
+    const targets = [{ stop, routeIds: routeId ? [routeId] : stop.routes }];
+    if (!routeId && state.network && !stop.routes.includes(METRO_ROUTE)) {
+      const metroStop = state.network.stops.find((s) =>
+        s.routes.includes(METRO_ROUTE) &&
+        Math.abs(s.lat - stop.lat) < 0.0025 && Math.abs(s.lon - stop.lon) < 0.0035);
+      if (metroStop) targets.push({ stop: metroStop, routeIds: [METRO_ROUTE] });
     }
-    departures.sort((a, b) => a.when - b.when);
-    return departures.slice(0, limit);
+    const jobs = [];
+    for (const target of targets)
+      for (const rid of target.routeIds)
+        jobs.push(loadRouteData(rid).then((data) => ({ rid, data, stopId: target.stop.id })));
+    const loaded = await Promise.all(jobs);
+    const collect = (windowS) => {
+      const departures = [];
+      for (const { rid, data, stopId } of loaded) {
+        for (const [tripId, trip] of Object.entries(data.trips || {})) {
+          if (direction !== null && trip.d !== direction) continue;
+          const entry = trip.stops.find((x) => x[1] === stopId);
+          if (!entry) continue;
+          const scheduled = romeMidnightEpoch(serviceDate, trip.day || 0) + entry[3];
+          if (scheduled < now - 3600 || scheduled > now + windowS) continue;
+          let predicted = null;
+          const update = state.updatesByTrip.get(tripId);
+          if (update) {
+            const stu = update.stops.find((x) => x.sequence === entry[0] || x.stopId === stopId);
+            if (stu) {
+              predicted = (stu.departure && stu.departure.time) ||
+                (stu.arrival && stu.arrival.time) || null;
+              if (!predicted) {
+                const delay = (stu.departure && stu.departure.delay) ??
+                  (stu.arrival && stu.arrival.delay);
+                if (delay !== undefined && delay !== null && Math.abs(delay) <= 3 * 3600)
+                  predicted = scheduled + delay;
+              }
+              if (predicted && Math.abs(predicted - scheduled) > 3 * 3600) predicted = null;
+            }
+          }
+          const when = predicted || scheduled;
+          if (when < now - 60) continue;
+          departures.push({
+            routeId: rid, tripId, headsign: trip.h, direction: trip.d,
+            scheduled, predicted, when,
+            vehicleLabel: update ? update.label : null,
+            simulated: rid === METRO_ROUTE,
+          });
+        }
+      }
+      departures.sort((a, b) => a.when - b.when);
+      return departures.slice(0, limit);
+    };
+    const soon = collect(3 * 3600);
+    // Service gap / late evening: show the next departures anyway instead
+    // of a dead-end "none in 3 hours" when the timetable has more today.
+    return soon.length ? soon : collect(18 * 3600);
   }
   function liveLabel(delay) {
     const what = delay === null || delay === 0 ? t("rtOnTime")
@@ -1000,6 +1075,15 @@
   }
 
   // ---------- direct trip finder ----------
+  let stopOptionsBuilt = false;
+  function buildStopOptions() {
+    if (stopOptionsBuilt || !state.network) return;
+    stopOptionsBuilt = true;
+    $("#stopOptions").innerHTML = state.network.stops
+      .map((s) => `<option value="${esc(s.code)} — ${esc(s.name)}"></option>`).join("");
+  }
+  ["#tripFrom", "#tripTo"].forEach((sel) =>
+    $(sel).addEventListener("focus", buildStopOptions, { once: true }));
   function parseStopInput(value) {
     const code = String(value || "").split("—")[0].trim();
     return state.stopsByCode.get(code) ||
@@ -1339,7 +1423,10 @@
   // ---------- 3D map mode (MapLibre, lazy-loaded) ----------
   // Same data and selection as the 2D Leaflet map; app.js feeds map3d.js
   // through these callbacks and both views keep centre/zoom/selection.
-  if (window.Map3D) {
+  let map3dInited = false;
+  function initMap3D() {
+    if (map3dInited || !window.Map3D) return;
+    map3dInited = true;
     Map3D.init({
       t,
       getVehicles: () => visibleVehicles().map((v) => {
@@ -1414,7 +1501,15 @@
       b.classList.toggle("is-active", b.dataset.view === activeMode);
       b.setAttribute("aria-pressed", String(b.dataset.view === activeMode));
     });
+    if (mode === "3d" && !window.Map3D) {
+      const btn0 = document.querySelector('#viewToggle [data-view="3d"]');
+      btn0.classList.add("is-loading"); btn0.textContent = "3D…";
+      try { await loadScriptOnce("js/map3d.js?v=20261229-1745"); }
+      catch (e) { btn0.classList.remove("is-loading"); btn0.textContent = "3D"; return; }
+      btn0.classList.remove("is-loading"); btn0.textContent = "3D";
+    }
     if (!window.Map3D) return;
+    initMap3D();
     if (mode === "3d" && !Map3D.isActive()) {
       const btn = document.querySelector('#viewToggle [data-view="3d"]');
       btn.classList.add("is-loading");
@@ -1459,24 +1554,17 @@
 
   // ---------- boot ----------
   (async function boot() {
-    try {
-      await loadNetwork();
-    } catch (err) {
+    // Everything in parallel: map/UI paint first, network + live feeds +
+    // MaTO stream in together instead of queueing behind the timetable.
+    const networkReady = loadNetwork().catch((err) => {
       banner(String(err.message || err));
       console.error(err);
-    }
-    const params = new URLSearchParams(location.search);
-    const lineParam = params.get("line");
-    if (lineParam && state.network) {
-      for (const name of lineParam.split(",")) {
-        const route = state.network.routes.find((r) => norm(r.short) === norm(name.trim()));
-        if (route) state.selectedRoutes.add(route.id);
-      }
-      await drawSelectedRoutes(true);
-      renderLines();
-    }
+    });
     startMaTO();
-    initMetro();
+    const realtimeReady = refreshRealtime();
+    setInterval(refreshRealtime, CFG.REFRESH_MS || 15000);
+    setInterval(updateLiveBox, 1000);
+    setInterval(renderLines, 30000);
     setInterval(() => {
       if (!state.metroTrips) return;
       mergeVehicles();
@@ -1487,15 +1575,28 @@
         if (mv) map.panTo([mv.lat, mv.lon], { animate: true });
       }
     }, 2000);
-    setInterval(renderLines, 30000);
-    await refreshRealtime();
-    refreshAlerts();
+    await networkReady;
+    const params = new URLSearchParams(location.search);
+    const lineParam = params.get("line");
+    if (lineParam && state.network) {
+      for (const name of lineParam.split(",")) {
+        const route = state.network.routes.find((r) => norm(r.short) === norm(name.trim()));
+        if (route) state.selectedRoutes.add(route.id);
+      }
+      await drawSelectedRoutes(true);
+      renderLines();
+    }
+    // M1 simulation + alerts + photos after first paint, still automatic.
+    idle(() => { initMetro(); refreshAlerts(); });
+    setInterval(refreshAlerts, CFG.ALERTS_REFRESH_MS || 300000);
+    idle(() => loadScriptOnce("js/photos.js?v=20261229-1745")
+      .then(() => { renderVehicles(); }).catch(() => {}));
+    await realtimeReady;
     syncUrl(); // drop any stale ?stop= from older links
     const vehicleParam = params.get("vehicle");
     if (vehicleParam) focusVehicle(vehicleParam);
     if (params.get("view") === "3d") await setViewMode("3d");
-    setInterval(refreshRealtime, CFG.REFRESH_MS || 15000);
-    setInterval(refreshAlerts, CFG.ALERTS_REFRESH_MS || 300000);
-    setInterval(updateLiveBox, 1000);
+    if ("serviceWorker" in navigator)
+      idle(() => navigator.serviceWorker.register("sw.js").catch(() => {}));
   })();
 })();
