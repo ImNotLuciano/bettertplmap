@@ -776,5 +776,7 @@
   }
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
 
-  window.Follow3D = { open, close, modelFor };
+  // loadModelGlb is shared with the 3D map (map3d.js) so following a
+  // vehicle there renders the exact same series model as this overlay.
+  window.Follow3D = { open, close, modelFor, loadModelGlb };
 })();

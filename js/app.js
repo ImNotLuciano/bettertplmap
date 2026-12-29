@@ -1344,6 +1344,7 @@
       t,
       getVehicles: () => visibleVehicles().map((v) => {
         const route = routeOf(v.routeId);
+        const fleet = state.network && state.network.fleet[v.label];
         return {
           label: v.label, lat: v.lat, lon: v.lon, bearing: v.bearing,
           short: route ? route.short : "?",
@@ -1351,6 +1352,12 @@
           text: route ? `#${route.text}` : "#ffffff",
           stale: !!(v.timestamp && Date.now() / 1000 - v.timestamp > (CFG.STALE_AFTER_S || 120)),
           oos: !!v.outOfService,
+          // Same model inputs as the Segui in 3D overlay, so the followed
+          // vehicle renders as its real series model on the 3D map too.
+          fleetName: v.simulated ? "Metro VAL 208" : fleet ? fleet.name : "",
+          lengthM: v.simulated ? 52 : fleet ? parseFloat(fleet.length) : NaN,
+          routeType: route ? route.type : null,
+          simulated: !!v.simulated,
         };
       }),
       getRoutes: () => {

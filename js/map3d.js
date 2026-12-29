@@ -31,6 +31,16 @@
   let animTimer = null;
   let lastCamMove = 0;
   let shownCount = 0;
+  const SCRIPT_URL = document.currentScript && document.currentScript.src;
+  // Followed vehicle rendered as its real 3D series model (same GLB the
+  // Segui in 3D overlay uses) via a MapLibre custom layer + three.js,
+  // lazy-loaded only when a vehicle is actually followed in 3D.
+  const followModel = {
+    label: null, key: null, ready: false, loading: false, error: null,
+    group: null, plumbob: null, bearing: null, three: null,
+    scene: null, camera: null, renderer: null,
+  };
+  const FOLLOW_ZOOM = 18.7; // street level: the model reads at real scale
 
   const $ = (s) => document.querySelector(s);
   const cap = () => (innerWidth < 760 ? 300 : 450);
@@ -283,7 +293,13 @@
           "icon-pitch-alignment": "viewport",
           "icon-rotation-alignment": "viewport",
         },
+        // The followed vehicle's bubble fades out once its 3D model is
+        // on the map (feature stays, so taps/shadow keep working); if the
+        // model fails to load the bubble simply stays visible.
+        paint: { "icon-opacity": ["case", ["==", ["get", "hide"], 1], 0, 1] },
       });
+      // Real 3D model of the followed vehicle, above the bubbles.
+      if (!map.getLayer("btpl-follow-model")) map.addLayer(followModelLayer);
     }
     ready = true;
     applyTheme();
@@ -291,6 +307,160 @@
     syncStops();
     syncVehicles(true);
   }
+
+  // ---- followed vehicle as its real 3D model ---------------------------
+  function disposeFollowModel() {
+    if (followModel.group) {
+      followModel.group.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material])
+          .forEach((m) => { if (m.map) m.map.dispose(); m.dispose(); });
+      });
+    }
+    if (followModel.scene && followModel.group) followModel.scene.remove(followModel.group);
+    followModel.group = null;
+    followModel.plumbob = null;
+    followModel.ready = false;
+  }
+
+  async function ensureFollowModel(v) {
+    if (!v || !window.Follow3D) return;
+    const key = window.Follow3D.modelFor(v.label, v.fleetName, v.lengthM, v.routeType);
+    if (followModel.label === v.label && followModel.key === key &&
+        (followModel.ready || followModel.loading)) return;
+    disposeFollowModel();
+    followModel.label = v.label;
+    followModel.key = key;
+    followModel.error = null;
+    followModel.loading = true;
+    followModel.bearing = Number.isFinite(v.bearing) ? v.bearing : null;
+    try {
+      if (!followModel.three) {
+        const base = SCRIPT_URL || location.href;
+        followModel.three = await import(new URL("../vendor/three/three.module.min.js", base).href);
+        const { GLTFLoader } = await import(new URL("../vendor/three/GLTFLoader.js", base).href);
+        followModel.gltfLoader = new GLTFLoader();
+      }
+      const THREE = followModel.three;
+      const glb = await window.Follow3D.loadModelGlb(key);
+      const gltf = await followModel.gltfLoader.parseAsync(glb, "");
+      if (followModel.label !== v.label || followModel.key !== key) return; // superseded
+      const model = gltf.scene;
+      // Always readable in chase view: buildings must not swallow the
+      // followed vehicle (its ground shadow still anchors it).
+      model.traverse((o) => {
+        if (o.isMesh) {
+          o.renderOrder = 999;
+          (Array.isArray(o.material) ? o.material : [o.material])
+            .forEach((m) => { m.depthTest = false; });
+        }
+      });
+      // GLB length runs along +X (front at +X). Same convention as the
+      // Segui in 3D overlay: front to -Z (north at bearing 0), group
+      // yaws by -bearing (see render transform: three +Z is south).
+      model.rotation.y = Math.PI / 2;
+      const group = new THREE.Group();
+      group.add(model);
+      // Same Sims-style plumbob as the Segui in 3D overlay.
+      const plumbob = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.15),
+        new THREE.MeshLambertMaterial({ color: 0x37e05a, emissive: 0x1d9e3d }));
+      plumbob.scale.y = 1.7;
+      plumbob.renderOrder = 1000;
+      plumbob.material.depthTest = false;
+      plumbob.position.y = 7.2;
+      group.add(plumbob);
+      followModel.group = group;
+      followModel.plumbob = plumbob;
+      if (followModel.scene) followModel.scene.add(group);
+      followModel.ready = true;
+      if (active && ready) { pushVehicleSource(); if (map) map.triggerRepaint(); }
+    } catch (err) {
+      console.warn("map3d follow model", err);
+      followModel.error = String(err && err.message || err);
+      followModel.ready = false; // bubble fallback stays visible
+      if (active && ready) pushVehicleSource();
+    } finally {
+      if (followModel.label === v.label) followModel.loading = false;
+    }
+  }
+
+  function syncFollowModel() {
+    const label = deps && deps.getFollowLabel();
+    const v = label && targets.get(label);
+    if (!v) {
+      if (followModel.label) {
+        disposeFollowModel();
+        followModel.label = null;
+        followModel.key = null;
+        if (active && ready) pushVehicleSource();
+      }
+      return;
+    }
+    ensureFollowModel(v);
+  }
+
+  const followModelLayer = {
+    id: "btpl-follow-model",
+    type: "custom",
+    renderingMode: "3d",
+    onAdd(m, gl) {
+      this.map = m;
+      const THREE = followModel.three;
+      if (!THREE) return; // three.js arrives with the first follow; see render
+      this.initThree(gl);
+    },
+    initThree(gl) {
+      const THREE = followModel.three;
+      followModel.camera = new THREE.Camera();
+      followModel.scene = new THREE.Scene();
+      followModel.scene.add(new THREE.HemisphereLight(0xffffff, 0x8a97a5, night ? 1.7 : 1.6));
+      const sun = new THREE.DirectionalLight(0xfff1da, night ? 2.2 : 2.6);
+      sun.position.set(60, 120, -40);
+      followModel.scene.add(sun);
+      if (followModel.group) followModel.scene.add(followModel.group);
+      followModel.renderer = new THREE.WebGLRenderer({
+        canvas: this.map.getCanvas(), context: gl, antialias: true,
+      });
+      followModel.renderer.autoClear = false;
+      followModel.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      followModel.renderer.toneMappingExposure = 1.25;
+    },
+    render(gl, matrix) {
+      const label = deps && deps.getFollowLabel();
+      const v = label && targets.get(label);
+      if (!v || !followModel.ready || followModel.label !== label) return;
+      if (!followModel.renderer) {
+        if (!followModel.three) return;
+        this.initThree(gl);
+      }
+      const THREE = followModel.three;
+      const p = displayed.get(label) || v;
+      if (Number.isFinite(v.bearing)) {
+        if (followModel.bearing === null) followModel.bearing = v.bearing;
+        let diff = ((v.bearing - followModel.bearing + 540) % 360) - 180;
+        followModel.bearing = (followModel.bearing + diff * 0.25 + 360) % 360;
+      }
+      followModel.group.rotation.y =
+        -(followModel.bearing || 0) * Math.PI / 180;
+      if (followModel.plumbob) {
+        followModel.plumbob.rotation.y = performance.now() / 450;
+        followModel.plumbob.position.y = 7.2 + Math.sin(performance.now() / 380) * 0.3;
+      }
+      const merc = window.maplibregl.MercatorCoordinate.fromLngLat([p.lon, p.lat], 0);
+      const scale = merc.meterInMercatorCoordinateUnits();
+      const m = new THREE.Matrix4().fromArray(matrix);
+      const l = new THREE.Matrix4()
+        .makeTranslation(merc.x, merc.y, merc.z)
+        .scale(new THREE.Vector3(scale, -scale, scale))
+        .multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2));
+      followModel.camera.projectionMatrix = m.multiply(l);
+      followModel.renderer.resetState();
+      followModel.renderer.render(followModel.scene, followModel.camera);
+      if (active) this.map.triggerRepaint(); // glide + plumbob animation
+    },
+  };
+
 
   function ensureMap(view) {
     if (map) return Promise.resolve();
@@ -359,6 +529,7 @@
       if (!targets.has(label)) displayed.delete(label);
     }
     if (active && ready) pushVehicleSource(force);
+    if (active) syncFollowModel();
   }
   function pushVehicleSource() {
     if (!map || !ready) return;
@@ -369,7 +540,11 @@
       features.push({
         type: "Feature",
         geometry: { type: "Point", coordinates: [p.lon, p.lat] },
-        properties: { label: v.label, icon: iconId(v, dot) },
+        properties: {
+          label: v.label, icon: iconId(v, dot),
+          hide: followModel.ready && followModel.label === v.label &&
+            deps.getFollowLabel() === v.label ? 1 : 0,
+        },
       });
     }
     map.getSource("btpl-vehicles").setData({ type: "FeatureCollection", features });
@@ -431,7 +606,8 @@
           center: [p.lon, p.lat],
           bearing: Number.isFinite(v.bearing) ? v.bearing : map.getBearing(),
           pitch: PITCH,
-          zoom: Math.max(map.getZoom(), 16.8),
+          zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
+          padding: { top: 0, bottom: innerWidth < 760 ? 360 : 0, left: 0, right: 0 },
           duration: 800,
         });
       }
@@ -440,6 +616,7 @@
 
   function setCamFollow(on) {
     camFollow = !!on;
+    if (camFollow) syncFollowModel();
     const btn = $("#map3dFollowCam");
     if (btn) btn.setAttribute("aria-pressed", String(camFollow));
     if (camFollow && active && map) {
@@ -449,7 +626,9 @@
         map.easeTo({
           center: [v.lon, v.lat],
           bearing: Number.isFinite(v.bearing) ? v.bearing : map.getBearing(),
-          pitch: PITCH, zoom: Math.max(map.getZoom(), 16.8), duration: 900,
+          pitch: PITCH, zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
+          padding: { top: 0, bottom: innerWidth < 760 ? 360 : 0, left: 0, right: 0 },
+          duration: 900,
         });
       }
     }
@@ -541,7 +720,7 @@
     flyToVehicle(v) {
       if (!map || !active) return;
       map.flyTo({
-        center: [v.lon, v.lat], zoom: Math.max(map.getZoom(), 16.8),
+        center: [v.lon, v.lat], zoom: Math.max(map.getZoom(), FOLLOW_ZOOM),
         pitch: PITCH, duration: 1100,
       });
     },
@@ -569,6 +748,11 @@
       return {
         active, ready, night, camFollow,
         vehiclesShown: shownCount,
+        followModel: {
+          label: followModel.label, key: followModel.key,
+          ready: followModel.ready, loading: followModel.loading,
+          error: followModel.error, bearing: followModel.bearing,
+        },
         vehiclesCap: cap(),
         buildingsRendered: buildings,
         treeVolumesRendered: trees,
