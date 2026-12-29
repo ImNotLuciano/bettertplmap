@@ -38,6 +38,16 @@
   const $ = (s) => document.querySelector(s);
   const cap = () => (innerWidth < 760 ? 300 : 450);
 
+  // Edge fog is a driving-mode effect only: it softens the horizon while
+  // the chase camera follows a vehicle, but normal 3D browsing stays clear.
+  // (The dedicated Segui in 3D overlay keeps its own scene fog.)
+  function updateFog() {
+    const fog = $("#map3dFog");
+    if (!fog) return;
+    fog.hidden = !(active && camFollow);
+    fog.classList.toggle("is-night", !!night);
+  }
+
   function loadLibrary() {
     if (window.maplibregl) return Promise.resolve();
     if (loadingPromise) return loadingPromise;
@@ -143,7 +153,9 @@
         map.setLight({ anchor: "map", color: "#fff1da", intensity: 0.55, position: [1.15, 210, 35] });
         if (map.setSky) map.setSky({
           "sky-color": "#7fb2e8", "horizon-color": "#dcebf7", "fog-color": "#e8eef2",
-          "sky-horizon-blend": 0.85, "horizon-fog-blend": 0.9, "fog-ground-blend": 0.85,
+          "sky-horizon-blend": camFollow ? 0.85 : 0.5,
+          "horizon-fog-blend": camFollow ? 0.9 : 0.6,
+          "fog-ground-blend": camFollow ? 0.85 : 0.5,
         });
       } catch (e) { /* older GL: sky/light optional */ }
     } else {
@@ -173,12 +185,13 @@
         map.setLight({ anchor: "map", color: "#b9ccff", intensity: 0.3, position: [1.15, 210, 35] });
         if (map.setSky) map.setSky({
           "sky-color": "#060b1c", "horizon-color": "#16233f", "fog-color": "#0d1526",
-          "sky-horizon-blend": 0.85, "horizon-fog-blend": 0.9, "fog-ground-blend": 0.85,
+          "sky-horizon-blend": camFollow ? 0.85 : 0.5,
+          "horizon-fog-blend": camFollow ? 0.9 : 0.6,
+          "fog-ground-blend": camFollow ? 0.85 : 0.5,
         });
       } catch (e) { /* optional */ }
     }
-    const fog = $("#map3dFog");
-    if (fog) fog.classList.toggle("is-night", !!night);
+    updateFog();
     const btn = $("#map3dDayNight");
     if (btn) {
       btn.textContent = night ? "☀️ " + deps.t("map3dDay") : "🌙 " + deps.t("map3dNight");
@@ -449,6 +462,8 @@
 
   function setCamFollow(on) {
     camFollow = !!on;
+    updateFog();
+    if (ready) applyTheme(); // sky/horizon fog blends follow driving mode too
     const btn = $("#map3dFollowCam");
     if (btn) btn.setAttribute("aria-pressed", String(camFollow));
     if (camFollow && active && map) {
@@ -483,8 +498,7 @@
     active = on;
     document.body.classList.toggle("map3d-on", on);
     $("#map3d").hidden = !on;
-    const fogEl = $("#map3dFog");
-    if (fogEl) fogEl.hidden = !on;
+    updateFog(); // browsing 3D = no fog; only chase/driving turns it on
     $("#map3dHud").hidden = !on;
     if (!on) {
       if (map) lastCamera = { pitch: map.getPitch(), bearing: map.getBearing() };

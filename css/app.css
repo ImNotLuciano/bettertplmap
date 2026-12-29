@@ -436,8 +436,9 @@ dialog h3 { margin-bottom: 6px; }
 /* ---- 2D / 3D map mode (MapLibre) ---- */
 #map3d { position: fixed; inset: 0; z-index: 1; background: linear-gradient(180deg, #7fb2e8, #dcebf7 55%, #e8eef2); }
 #map3d[hidden] { display: none; }
-/* Soft fog around the outline of the 3D view: tile/terrain borders and
-   the horizon edge fade out instead of ending in a cranky hard line. */
+/* Soft fog around the outline of the 3D view, driving/follow mode only:
+   tile/terrain borders and the horizon edge fade out instead of ending in
+   a cranky hard line. Hidden while simply browsing the 3D map. */
 .map3d-fog {
   position: fixed; inset: 0; z-index: 2; pointer-events: none;
   background:
