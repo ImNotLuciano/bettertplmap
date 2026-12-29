@@ -4,7 +4,12 @@ A live map of buses, trams and metro in Turin, born from a simple idea:
 make local public transport easier and nicer to use. Search lines, stops
 and vehicle numbers, watch vehicles move in real time, check departures
 and GTT alerts, find direct trips between two stops, and even follow a
-vehicle in 3D with its real series model.
+vehicle in 3D with its real series model, or switch the whole map to a
+F4map-style 3D city view (2D/3D toggle): OpenStreetMap buildings extruded
+to their real height, trees/green, day/night, live vehicles, selected
+lines and stops, and a chase camera — built on MapLibre GL + free
+OpenFreeMap vector tiles, since F4map is a proprietary service with no
+public/free API or embed licence.
 
 **Data source: GTT S.p.A. – Gruppo Torinese Trasporti**
 ([gtt.to.it](https://www.gtt.to.it)) — official GTFS static feed and
@@ -52,6 +57,7 @@ licence, not a suggestion.
 |---|---|
 | Page, layout, panels | `index.html`, `css/app.css` |
 | App logic (map, search, departures, trip finder) | `js/app.js` |
+| 3D map mode (MapLibre, lazy-loaded) | `js/map3d.js`, `vendor/maplibre/` |
 | GTFS-Realtime protobuf decoder (hand-written) | `js/protobuf.js` |
 | MaTO MQTT client (hand-written, minimal MQTT 3.1.1) | `js/mato.js` |
 | Static data builder (official GTFS → compact JSON) | `tools/build_data.py` |

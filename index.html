@@ -9,9 +9,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
-<link rel="stylesheet" href="css/app.css?v=20261228-1755">
+<link rel="stylesheet" href="css/app.css?v=20261229-0104">
 </head>
 <body>
+<div id="map3d" hidden aria-label="Mappa 3D di Torino"></div>
 <div id="map" data-i18n-aria="mapAria" aria-label="Mappa di Torino con i mezzi in tempo reale"></div>
 
 <header class="brand card">
@@ -96,6 +97,18 @@
   </div>
 </section>
 
+<div id="viewToggle" class="view-toggle card" role="group" aria-label="2D / 3D">
+  <button data-view="2d" class="is-active" aria-pressed="true">2D</button>
+  <button data-view="3d" aria-pressed="false">3D</button>
+</div>
+<div id="map3dHud" class="map3d-hud" hidden>
+  <button id="map3dFollowCam" aria-pressed="false">🎥 Segui camera</button>
+  <button id="map3dDayNight" aria-pressed="false">🌙 Notte</button>
+  <button id="map3dReset">🧭 Vista 3D</button>
+  <span id="map3dHint" class="map3d-hint"></span>
+  <span id="map3dMetroNote" class="map3d-metro-note" hidden></span>
+</div>
+
 <button id="toolsToggle" class="tools-toggle card" data-i18n-aria="toolsToggleAria" aria-label="Apri il menu strumenti" aria-expanded="false">☰</button>
 <div class="map-tools card" id="mapTools">
   <label class="tool-select">
@@ -138,6 +151,7 @@
         <span data-i18n="aboutPhotos2">caricate dal loro sito e accreditate in ogni scheda vettura.</span></li>
     <li>Mappa © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>;
         <span data-i18n="aboutMap">sfondi OpenStreetMap ed Esri; binari © OpenRailwayMap.</span></li>
+    <li data-i18n="aboutMap3d">Vista 3D: edifici OpenStreetMap estrusi con MapLibre GL e tiles vettoriali OpenFreeMap (gratuiti, senza chiave).</li>
     <li data-i18n="aboutLeaflet">Libreria cartografica Leaflet (licenza BSD, inclusa nel pacchetto).</li>
   </ul>
   <h3 data-i18n="aboutAccuracyTitle">Precisione</h3>
@@ -147,12 +161,13 @@
 </dialog>
 
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="js/config.js?v=20261228-1755"></script>
-<script src="js/protobuf.js?v=20261228-1755"></script>
-<script src="js/mato.js?v=20261228-1755"></script>
-<script src="js/photos.js?v=20261228-1755"></script>
-<script src="js/i18n.js?v=20261228-1755"></script>
-<script src="js/follow3d.js?v=20261228-1755"></script>
-<script src="js/app.js?v=20261228-1755"></script>
+<script src="js/config.js?v=20261229-0104"></script>
+<script src="js/protobuf.js?v=20261229-0104"></script>
+<script src="js/mato.js?v=20261229-0104"></script>
+<script src="js/photos.js?v=20261229-0104"></script>
+<script src="js/i18n.js?v=20261229-0104"></script>
+<script src="js/follow3d.js?v=20261229-0104"></script>
+<script src="js/map3d.js?v=20261229-0104"></script>
+<script src="js/app.js?v=20261229-0104"></script>
 </body>
 </html>

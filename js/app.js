@@ -34,6 +34,8 @@
     currentStopId: null,
     metroTrips: null,            // METROU trips for simulated M1 trains
     metroPaths: {},              // direction -> densified station spline
+    showAllStops: false,
+    lastRouteBounds: null,
   };
 
   // ---------- map ----------
@@ -273,7 +275,12 @@
         }
       }
     }
-    if (fit && bounds.length) map.fitBounds(bounds, { padding: [40, 40] });
+    state.lastRouteBounds = bounds;
+    if (fit && bounds.length) {
+      map.fitBounds(bounds, { padding: [40, 40] });
+      if (window.Map3D && Map3D.isActive()) Map3D.fitBounds(bounds);
+    }
+    if (window.Map3D) Map3D.syncRoutes();
   }
 
 
@@ -438,7 +445,7 @@
         mergeVehicles();
         renderVehicleMarkers();
         updateLiveBox();
-        if (state.followLabel) {
+        if (state.followLabel && !(window.Map3D && Map3D.isActive())) {
           const v = state.vehicles.get(state.followLabel);
           if (v) map.panTo([v.lat, v.lon], { animate: true });
         }
@@ -531,7 +538,7 @@
     renderVehicleMarkers();
     renderLines();
     renderVehicles();
-    if (state.followLabel) {
+    if (state.followLabel && !(window.Map3D && Map3D.isActive())) {
       const v = state.vehicles.get(state.followLabel);
       if (v) map.panTo([v.lat, v.lon], { animate: true });
     }
@@ -637,6 +644,7 @@
         state.markers.delete(label);
       }
     }
+    if (window.Map3D) Map3D.syncVehicles();
   }
   map.on("zoomend", renderVehicleMarkers);
 
@@ -677,6 +685,10 @@
     }
     return { update, trip, nextStop, delayMin };
   }
+  function showVehiclePopup(html, v, marker) {
+    if (window.Map3D && Map3D.isActive()) Map3D.openPopup(html, [v.lon, v.lat]);
+    else if (marker) marker.bindPopup(html, { autoPan: false }).openPopup();
+  }
   async function openVehiclePopup(label) {
     const v = state.vehicles.get(label);
     if (!v) return;
@@ -698,7 +710,7 @@
           <button class="f3d-open" data-follow3d="${esc(label)}">${t("follow3d")}</button>
         </div>
       </div>`;
-      if (marker) marker.bindPopup(base, { autoPan: false }).openPopup();
+      showVehiclePopup(base, v, marker);
       return;
     }
     const base = `<div class="popup">
@@ -714,9 +726,9 @@
         <button class="f3d-open" data-follow3d="${esc(label)}">${t("follow3d")}</button>
       </div>
     </div>`;
-    if (marker) marker.bindPopup(base, { autoPan: false }).openPopup(); // free roam: no magnet
+    showVehiclePopup(base, v, marker); // free roam: no magnet
     const { trip, nextStop, delayMin } = await vehicleDetails(v);
-    const extra = document.querySelector(".leaflet-popup .popup-extra");
+    const extra = document.querySelector(".maplibregl-popup .popup-extra, .leaflet-popup .popup-extra");
     if (!extra) return;
     extra.innerHTML = `
       ${trip ? `<p>${t("destination")} <strong>${esc(trip.h)}</strong></p>` : ""}
@@ -833,7 +845,8 @@
       state.followLabel = state.followLabel === label ? null : label;
       follow.textContent = state.followLabel ? t("stopFollowing") : t("followVehicle");
       const v = state.vehicles.get(label);
-      if (v && state.followLabel) map.panTo([v.lat, v.lon]);
+      if (window.Map3D && Map3D.isActive()) Map3D.setCamFollow(!!state.followLabel);
+      else if (v && state.followLabel) map.panTo([v.lat, v.lon]);
     }
   });
 
@@ -873,7 +886,8 @@
       renderLines();
       renderVehicleMarkers();
     }
-    map.setView([v.lat, v.lon], Math.max(map.getZoom(), 15));
+    if (window.Map3D && Map3D.isActive()) Map3D.flyToVehicle(v);
+    else map.setView([v.lat, v.lon], Math.max(map.getZoom(), 15));
     openVehiclePopup(label);
   }
 
@@ -902,7 +916,8 @@
     if (!stop) return;
     state.currentStopId = stopId;
     switchTab("stops");
-    if (pan) map.setView([stop.lat, stop.lon], Math.max(map.getZoom(), 16));
+    if (pan && window.Map3D && Map3D.isActive()) Map3D.flyToStop(stop);
+    else if (pan) map.setView([stop.lat, stop.lon], Math.max(map.getZoom(), 16));
     L.circleMarker([stop.lat, stop.lon], { radius: 14, color: "#0891b2", weight: 3, fillOpacity: 0.15 })
       .addTo(map).bringToFront();
     $("#stopDetail").innerHTML = `<div class="stop-detail">
@@ -913,6 +928,7 @@
       <div id="departures"><p class="hint">${t("loadingDepartures")}</p></div>
     </div>`;
     syncUrl();
+    if (window.Map3D) Map3D.syncStops();
     await renderDepartures(stopId);
   }
   async function collectDepartures(stop, { routeId = null, direction = null, limit = 14 } = {}) {
@@ -1078,6 +1094,7 @@
     if (state.selectedRoutes.size) {
       params.set("line", [...state.selectedRoutes].map((id) => (routeOf(id) || {}).short || id).join(","));
     }
+    if (window.Map3D && Map3D.isActive()) params.set("view", "3d");
     // The selected stop is deliberately not kept in the URL: a refresh
     // starts clean instead of reopening the previous stop.
     history.replaceState(null, "", params.toString() ? `?${params}` : location.pathname);
@@ -1107,9 +1124,11 @@
   $("#alertSearch").addEventListener("input", renderAlerts);
   $("#nearbyStops").addEventListener("click", () => {
     if (!state.network) return;
-    const center = map.getCenter();
+    const center = (window.Map3D && Map3D.isActive() && Map3D.center()) ||
+      (() => { const c = map.getCenter(); return { lat: c.lat, lon: c.lng }; })();
     const near = [...state.network.stops]
-      .map((s) => ({ s, d: map.distance(center, [s.lat, s.lon]) }))
+      .map((s) => ({ s, d: Math.hypot((s.lat - center.lat) * 111320,
+        (s.lon - center.lon) * 111320 * Math.cos(center.lat * Math.PI / 180)) }))
       .sort((a, b) => a.d - b.d).slice(0, 25).map((x) => x.s);
     renderStopResults(near);
   });
@@ -1164,6 +1183,8 @@
   $("#stopsToggle").addEventListener("click", (e) => {
     const on = e.currentTarget.getAttribute("aria-pressed") !== "true";
     e.currentTarget.setAttribute("aria-pressed", String(on));
+    state.showAllStops = on;
+    if (window.Map3D) Map3D.syncStops();
     if (on) {
       if (!allStopsLayer.getLayers().length && state.network) {
         for (const stop of state.network.stops) {
@@ -1228,6 +1249,12 @@
     }, onErr, opts);
   });
   $("#locateBtn").addEventListener("click", () => {
+    if (window.Map3D && Map3D.isActive() && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => Map3D.flyToVehicle({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
+        () => banner(t("locationUnavailable")));
+      return;
+    }
     map.locate({ setView: true, maxZoom: 16 });
   });
   map.on("locationerror", () => banner(t("locationUnavailable")));
@@ -1295,6 +1322,7 @@
   })();
 
   document.addEventListener("btpl-lang", () => {
+    if (window.Map3D) Map3D.refreshLabels();
     if (!state.network) return;
     renderLines();
     renderVehicles();
@@ -1306,6 +1334,127 @@
       version: meta.feed_version || "?", date: meta.service_date || "?", built: meta.built || "?",
     });
   });
+
+
+  // ---------- 3D map mode (MapLibre, lazy-loaded) ----------
+  // Same data and selection as the 2D Leaflet map; app.js feeds map3d.js
+  // through these callbacks and both views keep centre/zoom/selection.
+  if (window.Map3D) {
+    Map3D.init({
+      t,
+      getVehicles: () => visibleVehicles().map((v) => {
+        const route = routeOf(v.routeId);
+        return {
+          label: v.label, lat: v.lat, lon: v.lon, bearing: v.bearing,
+          short: route ? route.short : "?",
+          color: route ? `#${route.color}` : "#0b1220",
+          text: route ? `#${route.text}` : "#ffffff",
+          stale: !!(v.timestamp && Date.now() / 1000 - v.timestamp > (CFG.STALE_AFTER_S || 120)),
+          oos: !!v.outOfService,
+        };
+      }),
+      getRoutes: () => {
+        const out = [];
+        if (!state.network) return out;
+        for (const routeId of state.selectedRoutes) {
+          const route = routeOf(routeId);
+          const shapes = state.network.shapes[routeId] || {};
+          for (const [direction, points] of Object.entries(shapes)) {
+            out.push({
+              coords: points,
+              color: dirColor(route, direction),
+              metro: !!(route && route.type === 1),
+            });
+          }
+        }
+        return out;
+      },
+      getStops: () => {
+        const selected = [];
+        if (state.network) {
+          const seen = new Set();
+          const termini = new Set();
+          for (const [key, seq] of Object.entries(state.network.sequences)) {
+            if (!state.selectedRoutes.has(key.split("|")[0])) continue;
+            if (seq.stops.length) termini.add(seq.stops[seq.stops.length - 1]);
+          }
+          for (const [key, seq] of Object.entries(state.network.sequences)) {
+            if (!state.selectedRoutes.has(key.split("|")[0])) continue;
+            for (const stopId of seq.stops) {
+              if (seen.has(stopId)) continue;
+              seen.add(stopId);
+              const stop = state.stopsById.get(stopId);
+              if (stop) selected.push({ id: stop.id, lat: stop.lat, lon: stop.lon, terminus: termini.has(stopId) });
+            }
+          }
+        }
+        const current = state.currentStopId ? state.stopsById.get(state.currentStopId) : null;
+        return {
+          selected,
+          all: state.showAllStops && state.network
+            ? state.network.stops.map((st) => ({ id: st.id, lat: st.lat, lon: st.lon }))
+            : null,
+          current: current ? { id: current.id, lat: current.lat, lon: current.lon } : null,
+        };
+      },
+      hasSelectedRoutes: () => state.selectedRoutes.size > 0,
+      getFollowLabel: () => state.followLabel,
+      onVehicle: (label) => openVehiclePopup(label),
+      onStop: (stopId) => showStop(stopId, { pan: false }),
+      onFollowCamNeedsVehicle: () => {
+        banner(t("map3dPickVehicle"));
+        setTimeout(() => banner(""), 3500);
+      },
+    });
+  }
+  async function setViewMode(mode) {
+    const buttons = document.querySelectorAll("#viewToggle button");
+    const paint = (activeMode) => buttons.forEach((b) => {
+      b.classList.toggle("is-active", b.dataset.view === activeMode);
+      b.setAttribute("aria-pressed", String(b.dataset.view === activeMode));
+    });
+    if (!window.Map3D) return;
+    if (mode === "3d" && !Map3D.isActive()) {
+      const btn = document.querySelector('#viewToggle [data-view="3d"]');
+      btn.classList.add("is-loading");
+      btn.textContent = "3D…";
+      try {
+        const c = map.getCenter();
+        const followV = state.followLabel ? state.vehicles.get(state.followLabel) : null;
+        // MapLibre zoom = Leaflet zoom - 1 at the same scale (512px tiles);
+        // from a wide 2D view, dive to street level so buildings show.
+        const zoom = followV ? 16.8 : map.getZoom() >= 15 ? map.getZoom() - 1 : 16.2;
+        await Map3D.setActive(true, {
+          lat: followV ? followV.lat : c.lat,
+          lon: followV ? followV.lon : c.lng,
+          zoom,
+        });
+        paint("3d");
+        if (followV) Map3D.setCamFollow(true);
+      } catch (err) {
+        console.warn(err);
+        await Map3D.setActive(false);
+        banner(t("map3dLoading"));
+        setTimeout(() => banner(""), 3500);
+        paint("2d");
+      } finally {
+        btn.classList.remove("is-loading");
+        btn.textContent = "3D";
+      }
+    } else if (mode === "2d" && Map3D.isActive()) {
+      const view = await Map3D.setActive(false);
+      paint("2d");
+      if (view) {
+        map.setView([view.lat, view.lon],
+          Math.max(3, Math.min(19, Math.round(view.zoom + 1))), { animate: false });
+      }
+      map.invalidateSize();
+      renderVehicleMarkers();
+    }
+    syncUrl();
+  }
+  document.querySelectorAll("#viewToggle button").forEach((b) =>
+    b.addEventListener("click", () => setViewMode(b.dataset.view)));
 
   // ---------- boot ----------
   (async function boot() {
@@ -1331,7 +1480,8 @@
       if (!state.metroTrips) return;
       mergeVehicles();
       renderVehicleMarkers();
-      if (state.followLabel && state.followLabel.startsWith("M1-")) {
+      if (state.followLabel && state.followLabel.startsWith("M1-") &&
+          !(window.Map3D && Map3D.isActive())) {
         const mv = state.vehicles.get(state.followLabel);
         if (mv) map.panTo([mv.lat, mv.lon], { animate: true });
       }
@@ -1342,6 +1492,7 @@
     syncUrl(); // drop any stale ?stop= from older links
     const vehicleParam = params.get("vehicle");
     if (vehicleParam) focusVehicle(vehicleParam);
+    if (params.get("view") === "3d") await setViewMode("3d");
     setInterval(refreshRealtime, CFG.REFRESH_MS || 15000);
     setInterval(refreshAlerts, CFG.ALERTS_REFRESH_MS || 300000);
     setInterval(updateLiveBox, 1000);

@@ -432,3 +432,54 @@ dialog h3 { margin-bottom: 6px; }
   .live-box strong { font-size: 16px; }
   .live-box small { font-size: 11px; }
 }
+
+/* ---- 2D / 3D map mode (MapLibre) ---- */
+#map3d { position: fixed; inset: 0; z-index: 1; background: linear-gradient(180deg, #7fb2e8, #dcebf7 55%, #e8eef2); }
+#map3d[hidden] { display: none; }
+body.map3d-on #map { visibility: hidden; }
+body.map3d-on .leaflet-control-container { display: none; }
+.view-toggle {
+  position: fixed; z-index: 1002; top: 86px; left: 50%; transform: translateX(-50%);
+  display: flex; gap: 4px; padding: 5px; border-radius: 999px;
+}
+.view-toggle button {
+  border: 0; background: transparent; border-radius: 999px;
+  padding: 9px 26px; font-weight: 800; font-size: 15px; color: var(--muted);
+  min-width: 76px;
+}
+.view-toggle button.is-active { background: var(--ink); color: #ffd400; box-shadow: 0 4px 14px rgba(2,8,23,.35); }
+.view-toggle button.is-loading { opacity: .55; }
+.map3d-hud {
+  position: fixed; z-index: 1001; left: 50%; transform: translateX(-50%);
+  bottom: 16px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
+  justify-content: center; width: max-content; max-width: 96vw; pointer-events: none;
+}
+.map3d-hud[hidden] { display: none; }
+.map3d-hud button {
+  pointer-events: auto; border: 0; border-radius: 999px; padding: 11px 18px;
+  font-weight: 750; font-size: 13.5px; cursor: pointer;
+  background: rgba(11,18,32,.85); color: #fff; backdrop-filter: blur(8px);
+  box-shadow: 0 8px 22px rgba(2,8,23,.35);
+}
+.map3d-hud button[aria-pressed="true"] { background: #ffd400; color: #0b1220; }
+.map3d-hint, .map3d-metro-note {
+  pointer-events: none; color: #fff; font-size: 12.5px; font-weight: 600;
+  background: rgba(11,18,32,.55); padding: 8px 12px; border-radius: 999px;
+  backdrop-filter: blur(8px);
+}
+.map3d-metro-note { background: rgba(185,28,28,.82); }
+.map3d-metro-note[hidden] { display: none; }
+#map3d .maplibregl-ctrl-bottom-right { bottom: 64px; }
+#map3d .maplibregl-popup-content {
+  border-radius: 14px; font: 13.5px/1.5 Inter, system-ui, sans-serif;
+  padding: 14px 16px; width: min(320px, 86vw); max-height: 72dvh; overflow-y: auto;
+}
+#map3d .maplibregl-popup-close-button { font-size: 18px; padding: 4px 9px; }
+@media (max-width: 760px) {
+  .view-toggle { top: 92px; }
+  .view-toggle button { padding: 11px 30px; }
+  .map3d-hud { bottom: calc(40dvh + 12px); left: 10px; right: 56px; transform: none; width: auto; justify-content: flex-start; }
+  .map3d-hud button { padding: 12px 15px; }
+  .map3d-hint { display: none; }
+  #map3d .maplibregl-ctrl-bottom-right { bottom: calc(40dvh + 64px); }
+}
